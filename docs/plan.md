@@ -1,5 +1,12 @@
 # OCFS plan
 
+## Decisions
+
+- **Q1, model (2026-12-04):** one package for both models. If the printer's usershare already
+  says `MACHINE=`, first boot keeps it. On a blank board it asks once, on the touchscreen.
+- **Q3, device tree (2026-12-04):** our own, written from documented facts, and diffed against
+  the stock one in the emulator.
+
 ## Phases
 
 | # | Phase | Output | Proof |
