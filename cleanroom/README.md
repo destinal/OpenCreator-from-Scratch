@@ -1,0 +1,51 @@
+# Clean-room parts
+
+OCFS ships nothing of FlashForge's. Where OpenCreator (or Kalico, which OpenCreator runs)
+relies on something that exists only as a FlashForge program, script or data file, OCFS
+replaces it in two steps:
+
+1. **Dirty room.** Someone who has read the FlashForge original writes a behavioural
+   specification: what goes in, what comes out, what a caller can observe, with test vectors.
+   Specifications state facts in our own words. They contain no FlashForge code, no
+   decompiled or disassembled text and no quoted text from the originals. The dirty room's own
+   notes (what was read, and from where) stay private.
+2. **Clean room.** A separate implementer who has never seen the originals writes the
+   replacement from the specification alone, and keeps a short record of what they consulted.
+
+The specifications below are the dirty room's output. Where a fact comes from an open source
+(OpenCreator, MIT; Kalico, GPL-3.0; Ingenic's SDK and U-Boot, GPL-2.0; a vendor datasheet),
+the specification names that source: those facts can be checked without the dirty room.
+
+## Status
+
+| Id | Part | Replaces | Who needs it | Spec | Implementation |
+|---|---|---|---|---|---|
+| CR1 | Start-up script `/usr/prog/app_startup.sh` | FlashForge's start-up script (rootfs S99 runs it) | OpenCreator's `driver.sh`, `10-klipper.sh`, updater (`MACHINE=`); `/etc` bind mount; module loading; starting `firmwareExe` | [CR1-startup.md](CR1-startup.md) | not started |
+| CR2 | The `/usr/prog` (usershare) layout and `/usr/prog/etc` | FlashForge's program partition contents | OpenCreator's scripts, updater and installer steps | [CR2-usershare.md](CR2-usershare.md) | not started |
+| CR3 | Default calibration files `firmwareRes/config/{extruder,zoffset,test}.json` | FlashForge's per-printer factory data | Kalico's `creator5_toolchanger` | [CR3-firmwareres.md](CR3-firmwareres.md) | not started |
+| CR4 | Board flasher `IAPCommand` (eBoard, heaterBoard, levelBoard) | FlashForge's `IAPCommand` | OpenCreator's `oc-mcu-flash` and updater (MCU updates) | [CR4-iap.md](CR4-iap.md) (protocol part open) | not started |
+| CR5 | Mainboard flasher `ISPCommand` | FlashForge's `ISPCommand` | the same | [CR5-isp.md](CR5-isp.md) | not started |
+| CR6 | Kernel module `soc_mcu.ko` | FlashForge's build of Ingenic's MCU/RISC-V driver with a virtual UART added | OpenCreator's `driver.sh` loads it (and ignores a failure) | [CR6-soc-mcu.md](CR6-soc-mcu.md) | not started |
+| CR7 | The Creator 5 board description (device tree) | FlashForge's built-in device tree | the kernel | [CR7-board.md](CR7-board.md) (decision needed) | not started |
+| CR8 | `cmd_pwm` and `cmd_jpeg_display` | Ingenic prebuilt tools in FlashForge's rootfs (no source found yet) | Kalico's `creator5_beeper` (buzzer), OpenCreator's `bootlogo.sh` | [CR8-cmd-tools.md](CR8-cmd-tools.md) | not started |
+
+Not clean-room work, but also new in OCFS (our own, written from scratch or open sources):
+the boot logo (`/usr/prog/logo.jpeg`), nginx's main configuration, the first-boot scripts,
+and the `.ingenic` packer.
+
+## Dropped (FlashForge-only, not needed under OpenCreator)
+
+FlashForge's screen program `firmwareExe` and its libraries, `klipperDaemon`, `checkEboard`,
+`moonrakerDaemon`, FlashForge's Klipper fork, the RISC-V core's program `libmcu-bare.bin`,
+the camera firmware updater and camera firmware, FlashForge's USB-stick update path
+(`unTar`, `runFirmwareExe.sh`), `sys_start.sh`, `freecach.sh`, `wakeup_level`, the factory
+test script, FlashForge's MCU firmware (`*.hex`, replaced by OpenCreator's Kalico builds), the
+3MF sample models, fonts and pictures. See [../docs/inventory.md](../docs/inventory.md), class (d).
+
+## Rules for the clean room
+
+- Read only this folder, the open sources each specification names, and vendor documents.
+- Do not read FlashForge's firmware archives, OTA packages, a printer's eMMC, or the dirty
+  room's notes.
+- Keep `PROVENANCE.md` beside the implementation: what you read, and when.
+- Licence of the implementations: MIT, except a kernel module (GPL-2.0, as the kernel).

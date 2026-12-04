@@ -1,0 +1,43 @@
+{
+  "_comment": "The Creator 5 / 5 Pro eMMC layout and the OCFS burn policy. Partition places and sizes are facts read from a printer's GPT (docs/ingenic-format.md); the rest is OCFS's choice. Sectors are 512 bytes.",
+  "soc": "x2600",
+  "medium": "mmc0",
+  "disk_sectors": 15065088,
+  "gpt_entries": 8,
+  "partition_type": "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+  "partitions": [
+    {"name": "kernel",    "start": 2048,    "sectors": 16384},
+    {"name": "rootfs",    "start": 18432,   "sectors": 204800},
+    {"name": "kernel2",   "start": 223232,  "sectors": 16384},
+    {"name": "rootfs2",   "start": 239616,  "sectors": 204800},
+    {"name": "ota",       "start": 444416,  "sectors": 2048},
+    {"name": "usershare", "start": 446464,  "sectors": 2097152},
+    {"name": "userdata",  "start": 2543616, "sectors": 11935744}
+  ],
+  "boot_area": {"bytes": 1048576, "spl_offset": 17408},
+  "policies": [
+    {"label": "uboot",     "offset": "boot",      "file": "u-boot-with-spl-mbr-gpt.bin", "required": true},
+    {"label": "kernel",    "offset": "kernel",    "file": "xImage",          "required": true},
+    {"label": "rootfs",    "offset": "rootfs",    "file": "rootfs.squashfs", "required": true},
+    {"label": "kernel2",   "offset": "kernel2",   "file": "xImage",          "required": true},
+    {"label": "rootfs2",   "offset": "rootfs2",   "file": "rootfs.squashfs", "required": true},
+    {"label": "ota",       "offset": "ota",       "file": "ota.bin",         "required": true},
+    {"label": "usershare", "offset": "usershare", "file": "usershare.ext4",  "required": false},
+    {"label": "userdata",  "offset": "userdata",  "file": "userdata.ext4",   "required": false}
+  ],
+  "erase": {
+    "_comment": "keep-data erases the boot area, both slots and ota (everything before usershare); usershare and userdata stay for first boot to check. all erases the whole eMMC.",
+    "keep-data": [[0, "usershare-1"]],
+    "all": [[0, "end"]]
+  },
+  "info": {
+    "_comment": "The cloner's [info] for the X2600: 24 MHz crystal, CPU 800 MHz (the printer's device tree), DDR 400 MHz and console UART0 on PE09 (index 0 of Ingenic's firmwares/x2600/config.cfg uart_gpio list) as in Ingenic's x26xx_mmc0_linux.cfg.",
+    "extal": 24000000, "cpufreq": 800000000, "ddrfreq": 400000000, "baud_rate": 115200, "uart_gpio": 0
+  },
+  "ddr": {
+    "_comment": "Ingenic's x26xx template values; the burner adapts the DDR parameters itself (creator_version=3). The Creator 5's DDR part is not confirmed.",
+    "creator_version": 3, "current_type": "0,DDR3", "current_ddr": "DDR3_W631GU6NG.cfg",
+    "cs0": 1, "cs1": 0, "dw32": 0, "bank8": 1, "dll_disable": 0, "driver_strength": 1, "rtt_nom": 1
+  },
+  "gpio": "-1,0,-1,-1,"
+}
