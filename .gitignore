@@ -1,0 +1,9 @@
+# build output and downloaded sources
+/out/
+/dl/
+/work/
+# never commit vendor firmware, dumps or images
+*.img
+*.bin
+*.ingenic
+*.hex
