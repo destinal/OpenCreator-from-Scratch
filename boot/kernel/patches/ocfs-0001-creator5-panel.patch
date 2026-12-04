@@ -1,0 +1,26 @@
+From: OCFS
+Subject: fbdev: ingenic: the Creator 5 panel (480x800 LVDS)
+
+Lists OCFS's panel driver (boot/kernel/src/panel-ocfs-kx070.c, which build.sh copies into
+the same folder) in the SDK's fb_stage panel list as CONFIG_STAGE_OCFS_KX070.
+GPL-2.0, as the kernel.
+---
+--- a/module_drivers/drivers/video/fbdev/ingenic/fb_stage/displays/Kconfig
++++ b/module_drivers/drivers/video/fbdev/ingenic/fb_stage/displays/Kconfig
+@@ -251,3 +251,9 @@
+ 	depends on FB_INGENIC_DISPLAYS_STAGE
+ 	help
+ 		spi slcd panel st7789p3, for ingenicfb drivers.
++
++config STAGE_OCFS_KX070
++	tristate "Creator 5 480x800 LVDS panel (OCFS)"
++	depends on FB_INGENIC_DISPLAYS_STAGE && SOC_X2600
++	help
++		The FlashForge Creator 5 panel (KX070), for ingenicfb.
+--- a/module_drivers/drivers/video/fbdev/ingenic/fb_stage/displays/Makefile
++++ b/module_drivers/drivers/video/fbdev/ingenic/fb_stage/displays/Makefile
+@@ -39,3 +39,4 @@
+ obj-$(CONFIG_STAGE_ST7789V) += panel-st7789v.o
+ obj-$(CONFIG_STAGE_NV3047) += panel-nv3047.o
+ obj-$(CONFIG_STAGE_ST7789P3) += panel-st7789p3.o
++obj-$(CONFIG_STAGE_OCFS_KX070) += panel-ocfs-kx070.o

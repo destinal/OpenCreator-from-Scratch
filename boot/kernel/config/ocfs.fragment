@@ -1,0 +1,63 @@
+# OCFS kernel configuration, applied after Ingenic's x2600_module_base_linux_mmc0_defconfig
+# and c5-kernel-test's stock.fragment, usb-serial.fragment and usb-ethernet.fragment (taken
+# from its pinned checkout, GPL-2.0; see boot/kernel/README.md). The approach is
+# c5-kernel-test's: the defconfig, fragments on top, and a check that olddefconfig dropped
+# nothing.
+#
+# The same version string as FlashForge's kernel, "5.10.186+ SMP preempt mod_unload
+# MIPS32_R5 32BIT", so what OpenCreator expects of the kernel holds.
+CONFIG_LOCALVERSION="+"
+# CONFIG_LOCALVERSION_AUTO is not set
+CONFIG_HIGHMEM=y
+# Both NaN encodings: Entware's legacy-NaN programs run without the devmem patch
+CONFIG_CMDLINE_BOOL=y
+CONFIG_CMDLINE="ieee754=relaxed"
+# /proc/config.gz (OpenCreator's 01-fixnan.sh then leaves the kernel alone)
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
+# Swap: zram and swap files
+CONFIG_SWAP=y
+CONFIG_ZSMALLOC=y
+CONFIG_ZRAM=y
+CONFIG_CRYPTO_LZO=y
+CONFIG_CRYPTO_LZ4=y
+# Less debug overhead (as c5-kernel-test)
+# CONFIG_SCHED_DEBUG is not set
+# CONFIG_DEBUG_NOTIFIERS is not set
+# The board: OCFS's own device tree (boot/kernel/dts/ocfs-creator5.dts, CR7)
+CONFIG_DT_X2600_MODULE_BASE_DTS_FILE="ocfs-creator5.dts"
+#
+# Drivers FlashForge loads as modules from its root file system (soc_*.ko, lcd_*.ko,
+# gpio_backlight.ko), here built in from the SDK's own sources: OCFS ships none of them.
+#
+# display: the DPU, the Creator 5's panel (boot/kernel/patches/ocfs-0001), two frames
+# (480 x 1600 virtual, as stock), the rotator
+CONFIG_FB_INGENIC=y
+CONFIG_FB_INGENIC_STAGE=y
+CONFIG_FB_INGENIC_DISPLAYS_STAGE=y
+CONFIG_STAGE_OCFS_KX070=y
+CONFIG_FB_INGENIC_NR_FRAMES=2
+CONFIG_FB_INGENIC_NR_LAYERS=4
+CONFIG_ROT_INGENIC=y
+# backlight on/off (PC14): /sys/class/backlight/backlight_gpio0
+CONFIG_BACKLIGHT_GPIO=y
+# I2C (the touch chip on I2C0)
+CONFIG_I2C_INGENIC=y
+# PWM (the buzzer on PC12) through the PWM class, for cmd_pwm (CR8)
+CONFIG_PWM=y
+CONFIG_PWM_SYSFS=y
+CONFIG_PWM_INGENIC_V3=y
+# the touch chip's driver is a module (gt9xx_touch.ko, OpenCreator loads it); the input
+# side it needs is built in
+CONFIG_INPUT_TOUCHSCREEN=y
+# the key on PB11 (gpio-keys)
+CONFIG_INPUT_KEYBOARD=y
+CONFIG_KEYBOARD_GPIO=y
+# random numbers, watchdog
+CONFIG_HW_RANDOM_INGENIC=y
+CONFIG_INGENIC_WDT=y
+# Wi-Fi (8821cu.ko is a module): cfg80211 and wireless extensions as the driver wants them
+CONFIG_CFG80211=y
+CONFIG_CFG80211_WEXT=y
+# the camera: UVC
+CONFIG_USB_VIDEO_CLASS=y

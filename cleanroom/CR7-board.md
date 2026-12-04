@@ -1,6 +1,7 @@
 # CR7: the Creator 5 board description (device tree)
 
-**Decision needed from the owner** (docs/plan.md, Q3). FlashForge's kernel has its device tree
+**Decided (Q3): way C.** Written as `boot/kernel/dts/ocfs-creator5.dts`; its comparison with
+FlashForge's tree is in `boot/kernel/README.md`. (The background below is kept.) FlashForge's kernel has its device tree
 built in; Linux device trees are part of the kernel's GPL-2.0 source, so FlashForge's is GPL
 too, but it is FlashForge-authored data that we only have in compiled form. Three ways:
 

@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * OCFS: the FlashForge Creator 5 / Creator 5 Pro mainboard (Ingenic X2600), for Linux 5.10.186
+ * from Ingenic's X2600 SDK v5.0. One description for both models.
+ *
+ * Written for OCFS from documented facts (cleanroom/CR7-board.md, the fact table), on Ingenic's
+ * x2600.dtsi and x2600-pinctrl.dtsi and in the form of the SDK's x2600_module_base_mmc0.dts.
+ * Sources of the facts: opencreator-os docs/printer-facts.md and kernel/patches/0004 (GPL-2.0,
+ * the panel timing), OpenCreator's configuration and scripts (MIT: driver.sh's module
+ * parameters, printer.base.cfg's buzzer pin), the scribbler emulator's X2600 board, and the
+ * OCFS inventory. It is not derived from FlashForge's device tree; the differences from that
+ * one are listed in boot/kernel/README.md.
+ *
+ * Pins are Ingenic's names: PC07 is port C pin 7, Linux GPIO 32 * 2 + 7 = 71.
+ */
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include "x2600.dtsi"
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <generated/autoconf.h>
+
+/ {
+	compatible = "ingenic,x2600";
+	model = "Creator 5 (OCFS)";
+
+	/*
+	 * No /chosen and no /memory: the SPL passes the command line, memory included
+	 * (mem=236M@0x0 mem=256M@0x30000000; 0x0ec00000-0x0fffffff stays outside Linux).
+	 * OCFS's kernel appends ieee754=relaxed (CONFIG_CMDLINE).
+	 */
+
+
+	extclk: extclk {
+		clock-frequency = <24000000>;
+	};
+
+	/* the panel: 480 x 800 over LVDS from the DPU (driver: boot/kernel/patches, panel-ocfs-kx070) */
+	display {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <>;
+
+		panel_kx070: panel-kx070 {
+			compatible = "ocfs,creator5-kx070";
+			status = "okay";
+		};
+	};
+
+	/* a key on PB11, low when pressed, reported as KEY_POWER2 (the first input device, event0) */
+	gpio-keys {
+		compatible = "gpio-keys";
+		key-power2 {
+			label = "KEY_POWER2";
+			gpios = <&gpb 11 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+			linux,code = <KEY_POWER2>;
+		};
+	};
+
+	/* the panel's backlight: on/off on PC14, high = on, off at start; /sys/class/backlight/backlight_gpio0 */
+	backlight_gpio0: backlight_gpio0 {
+		compatible = "gpio-backlight";
+		gpios = <&gpc 14 GPIO_ACTIVE_HIGH INGENIC_GPIO_NOBIAS>;
+	};
+};
+
+/* console: the debug header, 115200 */
+&uart0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pe>;
+};
+
+&uart1 {
+	status = "disabled";
+};
+
+/* ttyS2: the mainboard's GD32H737 (Klipper "mcu", 460800) */
+&uart2 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart2_pd>;
+};
+
+/* ttyS3: the VDS dryer on RS-485; the transceiver's transmit enable on PC03, high = send */
+&uart3 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart3_pb>;
+	ingenic,rs485-tx-enable-gpios = <&gpc 3 GPIO_ACTIVE_HIGH INGENIC_GPIO_HIZ>;
+};
+
+/* ttyS4: the heaterBoard (230400) */
+&uart4 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart4_pb>;
+};
+
+/* ttyS5: the eBoard on the tool carriage (460800) */
+&uart5 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart5_pb>;
+};
+
+&uart6 {
+	status = "disabled";
+};
+
+/* ttyS7: the levelBoard (230400) */
+&uart7 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart7_pc>;
+};
+
+&pinctrl {
+	ingenic,gpa_voltage = <GPIO_VOLTAGE_1V8>;
+	ingenic,gpe_msc_voltage = <GPIO_VOLTAGE_1V8>;
+
+	touchscreen_pins: touchscreen-pins {
+		touchscreen_int_out_high: touchscreen-int-out-high {
+			ingenic,pinmux = <&gpc 7 7>;
+			ingenic,pinmux-funcsel = <PINCTL_FUNCHILVL>;
+		};
+		touchscreen_int_out_low: touchscreen-int-out-low {
+			ingenic,pinmux = <&gpc 7 7>;
+			ingenic,pinmux-funcsel = <PINCTL_FUNCLOLVL>;
+		};
+		touchscreen_int_input: touchscreen-int-input {
+			ingenic,pinmux = <&gpc 7 7>;
+			ingenic,pinmux-funcsel = <PINCTL_FUNCINPUT_FE>;
+		};
+		touchscreen_default: touchscreen-default {
+			ingenic,pinmux = <&gpc 7 7>;
+			ingenic,pinmux-funcsel = <PINCTL_FUNCINPUT>;
+		};
+	};
+};
+
+/* eMMC: 8 bits, HS200 at 1.8 V, run at 25 MHz, soldered, no reset line */
+&msc0 {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&msc0_8bit_low>, <&msc0_8bit_high>;
+	mmc-hs200-1_8v;
+	non-removable;
+	max-frequency = <25000000>;
+	bus-width = <8>;
+	voltage-ranges = <1800 3300>;
+	ingenic,rst-gpios = <0>;
+};
+
+&msc1 {
+	status = "disabled";
+};
+
+/*
+ * USB. The OTG controller has nothing on the board (the boot ROM's USB boot uses it); the
+ * host controller has the board's hub with the Wi-Fi module (RTL8821CU, powered from PB07
+ * by the Wi-Fi driver's power_on= parameter), the camera and the front USB socket. Both
+ * PHYs detect VBUS externally.
+ */
+&otg {
+	dr_mode = "otg";
+	status = "okay";
+};
+
+&usb {
+	dr_mode = "host";
+	status = "okay";
+};
+
+&otg_phy {
+	status = "okay";
+};
+
+&usb_phy {
+	status = "okay";
+};
+
+/* I2C0 on PC00/PC01: the Goodix GT9xx touch chip (reset PC08, interrupt PC07) */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pc>;
+
+	goodix@14 {
+		compatible = "goodix,gt9xx";
+		reg = <0x14>;
+		interrupt-parent = <&gpc>;
+		interrupts = <7>;
+		irq-gpios = <&gpc 7 IRQ_TYPE_EDGE_RISING INGENIC_GPIO_NOBIAS>;
+		reset-gpios = <&gpc 8 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
+		/* the chip keeps its own configuration: nothing is sent to it */
+		goodix,driver-send-cfg = <0>;
+		goodix,auto-update-cfg = <0>;
+		/* the axes as OpenCreator gives them to FlashForge's driver: 800 x 480, two fingers */
+		touchscreen-size-x = <800>;
+		touchscreen-size-y = <480>;
+		touchscreen-max-id = <2>;
+		goodix,swap-x2y = <0>;
+		goodix,type-a-report = <0>;
+		goodix,int-sync = <1>;
+		irq-flags = <1>; /* 1 rising, 2 falling */
+		pinctrl-names = "default", "int-output-high", "int-output-low", "int-input";
+		pinctrl-0 = <&touchscreen_default>;
+		pinctrl-1 = <&touchscreen_int_out_high>;
+		pinctrl-2 = <&touchscreen_int_out_low>;
+		pinctrl-3 = <&touchscreen_int_input>;
+	};
+};
+
+/* I2C3: on, nothing on it (its pins are not muxed here) */
+&i2c3 {
+	status = "okay";
+};
+
+/* PWM: the buzzer on PC12 (channel 13); cmd_pwm (CR8) drives it through the PWM class */
+&pwm {
+	status = "okay";
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm13_pc>;
+};
+
+/*
+ * The display controller: the plain frame buffer read by the controller's DMA ("simple read"),
+ * no composer layers; 480 x 800, 32 bits a pixel, two frames (CONFIG_FB_INGENIC_NR_FRAMES).
+ */
+&dpu {
+	status = "okay";
+	/delete-property/ composer-support;
+	ingenic,disable-rdma-fb = <0>;
+	ingenic,rot_angle = <0>;
+};
+
+/* both DMA controllers; the first's channels 0-1 stay reserved for the PDMA's own core (x2600.dtsi) */
+&pdma {
+	status = "okay";
+};
+
+&pdma1 {
+	status = "okay";
+};
+
+&dtrng {
+	status = "okay";
+};
+
+&efuse {
+	status = "okay";
+};
+
+&jpegd {
+	status = "okay";
+};
+
+&jpege {
+	status = "okay";
+};
+
+/* the video codec */
+&felix {
+	status = "okay";
+};
+
+/* not used on this board */
+&mac0 {
+	status = "disabled";
+};
+
+&sfc {
+	status = "disabled";
+};
+
+&can0 {
+	status = "disabled";
+};
+
+&can1 {
+	status = "disabled";
+};
+
+&spi0 {
+	status = "disabled";
+};
+
+&spi1 {
+	status = "disabled";
+};
+
+&tcu0 {
+	status = "disabled";
+};
+
+&tcu1 {
+	status = "disabled";
+};

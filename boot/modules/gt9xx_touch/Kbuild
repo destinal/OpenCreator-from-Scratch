@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# OCFS: Ingenic's GT9xx touch driver (X2600 SDK v5.0,
+# module_drivers/drivers/input/touchscreen/gt9xx_touch, GPL-2.0) built as one module,
+# gt9xx_touch.ko, the file OpenCreator's driver.sh loads. The SDK's own Makefile only
+# builds it into the kernel. The device is described in the device tree (goodix,gt9xx);
+# driver.sh's gtp_* parameters are not this driver's and the kernel ignores them.
+obj-m := gt9xx_touch.o
+gt9xx_touch-y := gt9xx.o gt9xx_update.o goodix_tool.o
+ccflags-y += -Wno-date-time

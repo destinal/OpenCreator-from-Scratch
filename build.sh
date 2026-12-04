@@ -11,9 +11,10 @@
 #   boot       SPL from Ingenic's U-Boot 2013.07 (SDK v5.0), x2600e_base_ota_xImage_msc0
 #              with the Creator 5's partition table -> out/u-boot-with-spl-mbr-gpt.bin
 #   kernel     Linux 5.10.186 from Ingenic's SDK v5.0, c5-kernel-test's configuration
-#              fragments and patches (GPL-2.0, boot/kernel/), ieee754=relaxed built in
-#              -> out/xImage
-#   modules    soc_mcu.ko (CR6), 8821cu.ko (morrownr, power_on=<pin>), gt9xx_touch.ko (SDK)
+#              fragments, boot/kernel/ (GPL-2.0: our fragment, patches, the board's device
+#              tree), ieee754=relaxed built in -> out/xImage, kernel.config, System.map
+#   modules    8821cu.ko (morrownr, power_on=<pin>), gt9xx_touch.ko (SDK), soc_mcu.ko once
+#              the clean room has written CR6 -> out/modules/
 #   rootfs     Buildroot (Ingenic's 2023.08.3 from the SDK) to OpenCreator's layout, init
 #              scripts of our own (rootfs/) -> out/rootfs.squashfs
 #   python     python-hf for the c5 target with build-python-13 -> out/python-hf-c5.tar.gz
@@ -105,7 +106,7 @@ stage_toolchain() {
     f=$DL/mips-xburst2-linux-toolchain-r6.0.0.tar.bz2
     [ -f "$f" ] || fetch_one mips-xburst2-toolchain
     T=$WORK/toolchain
-    [ -x "$T/mips-xburst2-linux-toolchain-r6.0.0/bin/mips-linux-gnu-gcc" ] && { say "toolchain: present"; return; }
+    [ -x "$T/mips-xburst2-linux-toolchain-r6.0.0/bin/mips-xburst2-linux-gnu-gcc" ] && { say "toolchain: present"; return; }
     mkdir -p "$T"; $NICE tar -xjf "$f" -C "$T"
     say "toolchain: $T"
 }
@@ -113,8 +114,114 @@ stage_toolchain() {
 todo() { say "$1: not written yet (phase 2) - $2"; return 0; }
 
 stage_boot()      { todo boot "Ingenic SDK v5.0 u-boot, config x2600e_base_ota_xImage_msc0, partitions.tab from ingenic/creator5-layout.json, loglevel/console/mem arguments as the printer's SPL"; }
-stage_kernel()    { todo kernel "SDK v5.0 kernel-5.10, x2600_module_base_linux_mmc0_defconfig + c5-kernel-test config/*.fragment + boot/kernel/patches, CMDLINE ieee754=relaxed, IKCONFIG_PROC, the board DT (CR7)"; }
-stage_modules()   { todo modules "soc_mcu.ko (CR6), 8821cu.ko (morrownr + power_on param), gt9xx_touch.ko (SDK module_drivers)"; }
+# ---- kernel and modules (phase 2) ----
+SDK5=ingenic-linux-kernel5.10-x2600-v5.0-20251115
+TC_BIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0/bin
+KSRC=$WORK/$SDK5/kernel/kernel-5.10      # the SDK's kernel tree, patched (below)
+KOUT=$WORK/kernel-out                     # the build (O=)
+# c5-kernel-test (GPL-2.0, pinned in sources.lock): its configuration fragments and the one
+# patch OCFS takes from it (see boot/kernel/README.md for why the others are left out)
+C5KT_FRAGMENTS="stock.fragment usb-serial.fragment usb-ethernet.fragment"
+C5KT_PATCHES="0004-dwc2-split-bulk-in-nak-delay.patch"
+
+# the kernel's xImage target calls U-Boot's mkimage: our stand-in when the host has none
+host_tools() {
+    command -v mkimage >/dev/null 2>&1 && return 0
+    mkdir -p "$WORK/hostbin"
+    printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$TOP/boot/tools/mkimage.py" > "$WORK/hostbin/mkimage"
+    chmod +x "$WORK/hostbin/mkimage"
+}
+kmake() { PATH=$TC_BIN:$WORK/hostbin:$PATH $NICE make -C "$KSRC" O="$KOUT" ARCH=mips CROSS_COMPILE=mips-xburst2-linux-gnu- "$@"; }
+
+apply_patch() {  # TREE PATCH: once (a patch that reverses cleanly is in already)
+    patch -d "$1" -p1 -R --dry-run -s -f < "$2" >/dev/null 2>&1 && return 0
+    patch -d "$1" -p1 -s -N < "$2" || die "patch $(basename "$2") does not apply"
+}
+
+kernel_tree() {
+    [ -x "$TC_BIN/mips-xburst2-linux-gnu-gcc" ] || stage_toolchain
+    fetch_one c5-kernel-test
+    if [ ! -f "$KSRC/.ocfs-unpacked" ]; then
+        fetch_one ingenic-x2600-sdk-v5.0
+        say "kernel: unpacking the SDK's kernel/kernel-5.10 (a few minutes)"
+        rm -rf "$WORK/$SDK5.part"; mkdir -p "$WORK/$SDK5.part"
+        $NICE tar -xjf "$DL/$SDK5.tar.bz2" -C "$WORK/$SDK5.part" "$SDK5/kernel/kernel-5.10"
+        rm -rf "${WORK:?}/$SDK5"; mv "$WORK/$SDK5.part/$SDK5" "$WORK/$SDK5"; rmdir "$WORK/$SDK5.part"
+        touch "$KSRC/.ocfs-unpacked"
+    fi
+    grep -q '^SUBLEVEL = 186$' "$KSRC/Makefile" || die "$KSRC is not Linux 5.10.186"
+    for p in $C5KT_PATCHES; do apply_patch "$KSRC" "$DL/c5-kernel-test/patches/$p"; done
+    for p in "$TOP"/boot/kernel/patches/*.patch; do apply_patch "$KSRC" "$p"; done
+    cp "$TOP/boot/kernel/src/panel-ocfs-kx070.c" "$KSRC/module_drivers/drivers/video/fbdev/ingenic/fb_stage/displays/"
+    cp "$TOP/boot/kernel/dts/ocfs-creator5.dts" "$KSRC/module_drivers/dts/"
+}
+
+stage_kernel() {
+    kernel_tree
+    host_tools
+    frags=""
+    for f in $C5KT_FRAGMENTS; do frags="$frags $DL/c5-kernel-test/config/$f"; done
+    frags="$frags $TOP/boot/kernel/config/ocfs.fragment"
+    mkdir -p "$KOUT" "$OUT"
+    kmake x2600_module_base_linux_mmc0_defconfig >/dev/null
+    # shellcheck disable=SC2086
+    PATH=$TC_BIN:$PATH "$KSRC/scripts/kconfig/merge_config.sh" -m -O "$KOUT" "$KOUT/.config" $frags >/dev/null
+    kmake olddefconfig >/dev/null
+    # olddefconfig silently drops options whose dependencies are unmet (c5-kernel-test's check)
+    for f in $frags; do
+        while IFS= read -r line; do
+            case $line in CONFIG_*) grep -qxF "$line" "$KOUT/.config" || die "config lost: $line ($f)" ;; esac
+        done < "$f"
+    done
+    say "kernel: building (nice, -j$JOBS)"
+    kmake -j"$JOBS" xImage modules
+    rel=$(cat "$KOUT/include/config/kernel.release")
+    [ "$rel" = "5.10.186+" ] || die "kernel release is $rel, not 5.10.186+"
+    img=$KOUT/arch/mips/boot/compressed/xImage
+    size=$(wc -c < "$img")
+    [ "$size" -le 8388608 ] || die "xImage is $size bytes: larger than the 8 MiB kernel partition"
+    cp "$img" "$OUT/xImage"
+    cp "$KOUT/.config" "$OUT/kernel.config"
+    cp "$KOUT/System.map" "$OUT/System.map"
+    say "kernel: $OUT/xImage ($size bytes, $rel)"
+}
+
+modmake() {  # DIR [make variables...]: an out-of-tree module against $KOUT
+    d=$1; shift
+    kmake M="$d" "$@" modules
+}
+
+stage_modules() {
+    [ -f "$KOUT/Module.symvers" ] || die "build the kernel first (./build.sh kernel)"
+    M=$OUT/modules; mkdir -p "$M"
+    # 8821cu.ko: morrownr's RTL8821CU driver (as Ingenic's Buildroot package builds it) with
+    # OCFS's power hooks (boot/modules/8821cu/platform_ops.c: the power_on= pin parameter)
+    fetch_one rtl8821cu
+    d=$WORK/mod-8821cu; rm -rf "$d"; mkdir -p "$d"
+    (cd "$DL/rtl8821cu" && git archive --format=tar HEAD) | tar -xf - -C "$d"
+    cp "$TOP/boot/modules/8821cu/platform_ops.c" "$d/platform/platform_ops.c"
+    modmake "$d" CONFIG_PLATFORM_AUTODETECT=n CONFIG_RTL8821CU=m -j"$JOBS" \
+        USER_EXTRA_CFLAGS="-DCONFIG_LITTLE_ENDIAN -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT -Wno-error"
+    cp "$d/8821cu.ko" "$M/8821cu.ko"
+    # gt9xx_touch.ko: the SDK's Goodix GT9xx driver as one module (its Kconfig only builds it in)
+    d=$WORK/mod-gt9xx; rm -rf "$d"; mkdir -p "$d"
+    cp "$KSRC"/module_drivers/drivers/input/touchscreen/gt9xx_touch/*.[ch] "$d/"
+    cp "$TOP/boot/modules/gt9xx_touch/Kbuild" "$d/Kbuild"
+    modmake "$d"
+    cp "$d/gt9xx_touch.ko" "$M/gt9xx_touch.ko"
+    # soc_mcu.ko: clean-room part CR6. Built here only once the clean room has written it
+    # (cleanroom/CR6-soc-mcu/: Kbuild + sources); this script does not provide one.
+    if [ -f "$TOP/cleanroom/CR6-soc-mcu/Kbuild" ]; then
+        d=$WORK/mod-soc-mcu; rm -rf "$d"; cp -r "$TOP/cleanroom/CR6-soc-mcu" "$d"
+        modmake "$d"
+        cp "$d/soc_mcu.ko" "$M/soc_mcu.ko"
+    else
+        rm -f "$M/soc_mcu.ko"
+        say "modules: soc_mcu.ko not built - CR6 is clean-room work, not written yet (cleanroom/CR6-soc-mcu.md)"
+    fi
+    for k in "$M"/*.ko; do PATH=$TC_BIN:$PATH mips-xburst2-linux-gnu-strip --strip-debug "$k"; done
+    say "modules: $(cd "$M" && ls | tr "\n" " ")"
+}
 stage_rootfs()    { todo rootfs "Buildroot 2023.08.3 (SDK) with rootfs/ defconfig and overlay: busybox init, S09/S11/S21/S99 hooks, mount_mmc_ext4 equivalent, wpa_supplicant, dropbear, e2fsprogs, glibc 2.33 compatible with python-hf"; }
 stage_python()    { todo python "build-python-13 ./build.sh c5 with KALICO_REF from sources.lock"; }
 stage_kalico()    { todo kalico "Kalico klippy at the pinned commit; chip builds (OpenCreator's mcu-firmware configs)"; }
@@ -136,7 +243,7 @@ stage_package() {
 case "${1:-}" in
 --list)
     for s in $STAGES; do
-        case $s in fetch|toolchain|package) st=works ;; *) st="not yet" ;; esac
+        case $s in fetch|toolchain|kernel|modules|package) st=works ;; *) st="not yet" ;; esac
         printf '%-10s %s\n' "$s" "$st"
     done
     exit 0 ;;

@@ -1,0 +1,38 @@
+From: OCFS
+Subject: scripts: extract-cert builds with an OpenSSL without the ENGINE API
+
+OpenSSL 4 (and builds configured with no-engine) has no ENGINE API, so the build host's
+extract-cert failed to link. OCFS gives no PKCS#11 certificate (SYSTEM_TRUSTED_KEYS is
+empty), so without ENGINE a "pkcs11:" source is refused with a message instead.
+GPL-2.0, as the kernel.
+---
+--- a/scripts/extract-cert.c
++++ b/scripts/extract-cert.c
+@@ -21,7 +21,9 @@
+ #include <openssl/bio.h>
+ #include <openssl/pem.h>
+ #include <openssl/err.h>
++#ifndef OPENSSL_NO_ENGINE
+ #include <openssl/engine.h>
++#endif
+ 
+ /*
+  * OpenSSL 3.0 deprecates the OpenSSL's ENGINE API.
+@@ -119,6 +121,9 @@
+ 		fclose(f);
+ 		exit(0);
+ 	} else if (!strncmp(cert_src, "pkcs11:", 7)) {
++#ifdef OPENSSL_NO_ENGINE
++		ERR(1, "PKCS#11 certificates need OpenSSL's ENGINE API, which this OpenSSL lacks");
++#else
+ 		ENGINE *e;
+ 		struct {
+ 			const char *cert_id;
+@@ -141,6 +146,7 @@
+ 		ENGINE_ctrl_cmd(e, "LOAD_CERT_CTRL", 0, &parms, NULL, 1);
+ 		ERR(!parms.cert, "Get X.509 from PKCS#11");
+ 		write_cert(parms.cert);
++#endif
+ 	} else {
+ 		BIO *b;
+ 		X509 *x509;
