@@ -6,6 +6,14 @@
   says `MACHINE=`, first boot keeps it. On a blank board it asks once, on the touchscreen.
 - **Q3, device tree (2026-12-04):** our own, written from documented facts, and diffed against
   the stock one in the emulator.
+- **Q4, cloner burner (2026-12-04):** our own, built from the SDK's U-Boot. It needs one
+  hardware test with the cloner.
+- **Q5, FlashForge GPL request (2026-12-04):** not sent. Not needed: OCFS uses the SDK's drivers
+  and the clean-room parts.
+- **Q6, camera (2026-12-04):** ustreamer only, built from source.
+- **Q8, OpenCreator changes (2026-12-04):** not proposed upstream for now. OCFS carries its own
+  small patches and wrappers at first boot. The installer's `devmem` write never runs on OCFS's
+  kernel.
 
 ## Phases
 
