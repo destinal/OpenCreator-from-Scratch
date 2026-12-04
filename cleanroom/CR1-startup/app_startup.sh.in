@@ -1,0 +1,111 @@
+#!/bin/sh
+MACHINE=@MACHINE@
+# SPDX-License-Identifier: MIT
+# OCFS /usr/prog/app_startup.sh: clean-room part CR1 (cleanroom/CR1-startup.md).
+# The root file system's last init script runs it once, as root, at the end of boot.
+# The model line above is read by OpenCreator (and rewritten by scribbler); it is the only
+# line of this file that starts with that name. First boot writes it (install-app-startup.sh).
+#
+# OCFS_ROOT (empty on the printer) prefixes every path; the tests use it.
+
+R=${OCFS_ROOT:-}
+PROG=$R/usr/prog
+FWEXE=$PROG/PROGRAM/software/firmwareExe
+
+say() { echo "app_startup: $*"; }
+
+mounted() {  # MOUNTPOINT: listed in /proc/mounts
+    while read -r _dev mnt _rest; do
+        [ "$mnt" = "$1" ] && return 0
+    done < "$R/proc/mounts"
+    return 1
+}
+
+fwexe_running() {  # any process with firmwareExe in its command line
+    for c in "$R"/proc/[0-9]*/cmdline; do
+        [ -r "$c" ] || continue
+        line=$(tr '\0' ' ' < "$c" 2>/dev/null)
+        case $line in *firmwareExe*) return 0 ;; esac
+    done
+    return 1
+}
+
+newest_version() {  # DIR: the highest version-named folder, by version order
+    (
+        cd "$1" 2>/dev/null || exit 0
+        for v in [0-9]*; do [ -d "$v" ] && echo "$v"; done
+    ) | { sort -V 2>/dev/null || sort -t. -k1,1n -k2,2n -k3,3n -k4,4n; } | tail -n 1
+}
+
+# 2. the SoC MCU module (failure ignored)
+insmod "$PROG/modules/soc_mcu.ko" enable_jtag_debug=1 2>/dev/null
+
+# 3. let USB devices enumerate
+sleep 2
+
+# 4. /etc on usershare
+if ! mounted /etc; then
+    if [ ! -d "$PROG/etc" ]; then
+        say "copying /etc to /usr/prog/etc"
+        rm -rf "$PROG/etc.new"
+        if cp -a "$R/etc" "$PROG/etc.new"; then
+            sync
+            mv "$PROG/etc.new" "$PROG/etc"
+            sync
+        else
+            say "copying /etc failed"
+            rm -rf "$PROG/etc.new"
+        fi
+    fi
+    [ -d "$PROG/etc" ] && mount -o bind "$PROG/etc" "$R/etc"
+fi
+
+# 5. no FlashForge USB updates in OCFS
+
+# 6. a pending board update
+CONTROL=$PROG/PROGRAM/control
+v=$(newest_version "$CONTROL")
+if [ -n "$v" ] && [ -f "$CONTROL/$v/Update" ] && [ -f "$CONTROL/$v/run.sh" ]; then
+    say "board update pending in control/$v: running run.sh"
+    mkdir -p "$R/usr/data/logs"
+    (cd "$CONTROL/$v" && sh ./run.sh) >> "$R/usr/data/logs/control_run.log" 2>&1
+    sync
+    reboot
+    exit 0
+fi
+
+# 7. Wi-Fi module (failure ignored)
+insmod "$PROG/modules/8821cu.ko" power_on=PB07 2>/dev/null
+
+# 8. services the screen program does not want
+killall dhcpcd adbserver.sh adbd >/dev/null 2>&1
+
+# 9. library path, the last named first
+for l in openssl-1.0.2d/lib curl-7.55.1/lib ffmpeg-402/lib x264/lib libffi-3.4.4/lib libsodium/lib \
+         opencv-4.2/lib mjpg-streamer nim/lib libzip-1.10.1/lib; do
+    LD_LIBRARY_PATH=/usr/prog/$l${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+done
+export LD_LIBRARY_PATH
+
+# 10. touch module (failure ignored)
+insmod "$PROG/modules/gt9xx_touch.ko" gtp_i2c_bus_num=0 gtp_x_coords_min=0 gtp_y_coords_min=0 \
+    gtp_x_coords_max=800 gtp_y_coords_max=480 gtp_x_coords_flip=0 gtp_y_coords_flip=0 \
+    gtp_x_y_coords_exchange=0 gtp_version=0x4 gtp_regulator_name=-1 gtp_power_on_gpio=-1 \
+    gtp_reset_gpio=PC08 gtp_irq_gpio=PC07 gtp_max_touch_number=2 2>/dev/null
+
+# 11. OpenCreator's firmwareExe (a second copy stays idle on its lock)
+start_fwexe() {
+    [ -x "$FWEXE" ] || { say "no $FWEXE"; return 0; }
+    "$FWEXE" < /dev/null > /dev/null 2>&1 &
+}
+start_fwexe
+
+# 12. keep it running
+sleep 5
+if ! fwexe_running; then
+    say "firmwareExe is not running: starting it again"
+    start_fwexe
+fi
+
+# 13.
+exit 0

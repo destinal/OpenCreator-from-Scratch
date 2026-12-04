@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# CR6 soc_mcu.ko, built by build.sh's modules stage (out of tree, against OCFS's kernel)
+obj-m := soc_mcu.o
