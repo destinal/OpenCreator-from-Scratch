@@ -10,8 +10,9 @@ code. It has the same partitions, mounts, paths and services, and the same behav
 
 - **Everything built from source.** Every program, library, kernel and boot stage on the
   system is built from its primary source by one build script, with pinned versions and
-  SHA-256 checksums. The one exception is Entware: it is not rebuilt, and it is fetched at
-  first boot the way OpenCreator itself sets it up.
+  SHA-256 checksums. The one exception is Entware. OCFS uses it exactly as OpenCreator
+  does: the same packages, fetched from Entware and set up the same way. Its packages are
+  simply not rebuilt here.
 - **Nothing of FlashForge's.** The image contains no FlashForge binaries, scripts or data.
   Where something exists only as a FlashForge binary and OpenCreator relies on it, it is
   reimplemented clean-room. One team writes a behavioural specification and test vectors;
