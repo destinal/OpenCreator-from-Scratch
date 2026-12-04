@@ -11,6 +11,9 @@
 - **Q5, FlashForge GPL request (2026-12-04):** not sent. Not needed: OCFS uses the SDK's drivers
   and the clean-room parts.
 - **Q6, camera (2026-12-04):** ustreamer only, built from source.
+- **Q12, erase policy (2026-12-04):** by default the package keeps user data. It writes the
+  boot area, kernels, root filesystems and usershare, and leaves userdata (`/usr/data`)
+  untouched. A separate full-wipe package or switch is for a clean board.
 - **Q8, OpenCreator changes (2026-12-04):** not proposed upstream for now. OCFS carries its own
   small patches and wrappers at first boot. The installer's `devmem` write never runs on OCFS's
   kernel.
