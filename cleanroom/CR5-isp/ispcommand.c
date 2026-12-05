@@ -2,13 +2,22 @@
 /*
  * ISPCommand: flash the Creator 5's mainboard (GD32H737) through its ROM bootloader, which
  * speaks ST's USART bootloader protocol (ST application note AN3155). OCFS clean-room part
- * CR5 (cleanroom/CR5-isp.md).
+ * CR5 (cleanroom/CR5-isp.md with amendment A1, and the owner's decision of 2026-12-04 in
+ * cleanroom/QUESTIONS.md Q7: the pins as the original drives them).
  *
  *   ISPCommand [-verbose] HEXFILE [TTY [BAUD]]      (defaults /dev/ttyS2 115200)
  *
  * BOOT0 is Linux GPIO 50, reset GPIO 49 (sysfs; OCFS_GPIO_SYSFS overrides /sys/class/gpio
  * for tests). Prints a line with "finished successfully" and exits 0 after the image was
- * written and read back; otherwise prints the reason and exits non-zero, leaving BOOT0 high.
+ * written and read back; otherwise prints the reason and exits non-zero.
+ *
+ * The pins (A1). Into the bootloader, at the start of each of up to 3 attempts (1 s
+ * between them): BOOT0 high, 500 ms, reset low, 500 ms, reset high, 500 ms, then 0x7F.
+ * Out of it, after a success AND after a failure: BOOT0 low, 500 ms, reset low, 500 ms,
+ * reset high, 500 ms; then both GPIOs are unexported (the pins keep their levels). So after
+ * a failure the chip is restarted into whatever its flash then holds, and the message says
+ * that it may be erased or partly written. A HEX file that is refused, or a port that cannot
+ * be opened, ends the run before any pin is touched.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -26,6 +35,8 @@
 #define ACK 0x79
 #define NACK 0x1F
 #define ATTEMPTS 3
+#define STEP_MS 500        /* each step of the pin sequences is held this long */
+#define BETWEEN_MS 1000    /* between attempts */
 #define BLOCK 256
 
 static int verbose;
@@ -71,7 +82,7 @@ static int gpio_set(int n, int value)
 	struct stat st;
 	snprintf(path, sizeof(path), "%s/gpio%d", gpio_root, n);
 	if (stat(path, &st) < 0) {
-		snprintf(num, sizeof(num), "%d", n);
+		snprintf(num, sizeof(num), "%d\n", n);
 		snprintf(path, sizeof(path), "%s/export", gpio_root);
 		write_file(path, num);
 		snprintf(path, sizeof(path), "%s/gpio%d", gpio_root, n);
@@ -88,14 +99,31 @@ static int gpio_set(int n, int value)
 	return write_file(path, value ? "1" : "0");
 }
 
+static void gpio_unexport(int n)
+{
+	char path[256], num[16];
+	struct stat st;
+	snprintf(path, sizeof(path), "%s/gpio%d", gpio_root, n);
+	if (stat(path, &st) < 0)
+		return;
+	snprintf(num, sizeof(num), "%d\n", n);
+	snprintf(path, sizeof(path), "%s/unexport", gpio_root);
+	if (write_file(path, num) < 0)
+		msg("cannot unexport GPIO %d (%s)", n, strerror(errno));
+}
+
+/* BOOT0 to the level given, then a reset pulse; every step held STEP_MS. */
 static int reset_chip(int boot0)
 {
-	if (gpio_set(GPIO_BOOT0, boot0) < 0 || gpio_set(GPIO_RESET, 0) < 0)
-		return -1;
-	sleep_ms(20);
+	int rc = gpio_set(GPIO_BOOT0, boot0);
+	sleep_ms(STEP_MS);
+	if (gpio_set(GPIO_RESET, 0) < 0)
+		rc = -1;
+	sleep_ms(STEP_MS);
 	if (gpio_set(GPIO_RESET, 1) < 0)
-		return -1;
-	return 0;
+		rc = -1;
+	sleep_ms(STEP_MS);
+	return rc;
 }
 
 /* ---- AN3155 ---- */
@@ -243,7 +271,6 @@ static int attempt(const struct ihex_image *img)
 {
 	if (reset_chip(1) < 0)
 		return -1;
-	sleep_ms(100);
 	if (sync_bootloader() < 0) {
 		msg("no answer from the bootloader");
 		return -1;
@@ -343,20 +370,28 @@ int main(int argc, char **argv)
 		msg("cannot open %s: %s", args[1], strerror(errno));
 		return 1;
 	}
-	for (int i = 1; i <= ATTEMPTS; i++) {
-		if (i > 1)
+	int done = 0;
+	for (int i = 1; i <= ATTEMPTS && !done; i++) {
+		if (i > 1) {
+			sleep_ms(BETWEEN_MS);
 			msg("attempt %d of %d", i, ATTEMPTS);
-		if (attempt(&img) == 0) {
-			/* leave the bootloader: BOOT0 low and a reset start the new firmware */
-			if (reset_chip(0) < 0)
-				msg("written and verified, but the reset into the firmware failed");
-			msg("finished successfully");
-			ihex_free(&img);
-			return 0;
 		}
+		done = attempt(&img) == 0;
 	}
-	msg("failed after %d attempts; BOOT0 left high, the chip may be erased or partly written: "
-	    "flash it again", ATTEMPTS);
 	ihex_free(&img);
+	close(fd);
+	/* out of the bootloader, as the original does after a success and after a failure:
+	 * BOOT0 low and a reset start what the flash holds; then the GPIOs are given back */
+	int started = reset_chip(0) == 0;
+	gpio_unexport(GPIO_RESET);
+	gpio_unexport(GPIO_BOOT0);
+	if (done) {
+		if (!started)
+			msg("written and verified, but the reset into the firmware failed");
+		msg("finished successfully");
+		return 0;
+	}
+	msg("failed after %d attempts; the chip was reset with BOOT0 low and may be erased or "
+	    "partly written: flash it again", ATTEMPTS);
 	return 1;
 }
