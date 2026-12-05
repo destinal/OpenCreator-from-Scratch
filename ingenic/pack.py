@@ -27,6 +27,7 @@ import json
 import os
 import struct
 import sys
+import time
 import uuid
 import zipfile
 import zlib
@@ -295,13 +296,34 @@ def cmd_pack(a):
                         parts = arc.split("/")
                         if len(parts) > 2 and parts[0] in ("configs", "firmwares", "security", "securitytool") and parts[1] != soc:
                             continue
-                        z.write(full, arc)
-        z.writestr("configs/platforms.cfg", platforms_cfg(soc, board))
-        z.writestr("configs/%s/%s" % (soc, board), cfg)
+                        with open(full, "rb") as f:
+                            zadd(z, arc, f.read(), os.stat(full).st_mode & 0o777)
+        zadd(z, "configs/platforms.cfg", platforms_cfg(soc, board))
+        zadd(z, "configs/%s/%s" % (soc, board), cfg)
         for fn in sorted(images):
-            z.writestr("images/" + fn, images[fn])
+            zadd(z, "images/" + fn, images[fn])
     os.replace(tmp, a.out)
     print("wrote %s: %s" % (a.out, ", ".join("%s (%d)" % (k, len(v)) for k, v in sorted(images.items()))))
+
+
+def zip_time():
+    """The date every entry of a package carries: the same inputs give the same bytes.
+    SOURCE_DATE_EPOCH (reproducible-builds.org) sets it; else a fixed date."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch:
+        t = time.gmtime(max(int(epoch), 315532800))     # zip dates start in 1980
+        return (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+    return (2026, 1, 1, 0, 0, 0)
+
+
+def zadd(z, arc, data, mode=0o644):
+    """One entry with a fixed date and mode (ZipFile.write and writestr take the clock's
+    or the file's, which made every package differ)."""
+    info = zipfile.ZipInfo(arc, date_time=zip_time())
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = (0o100000 | mode) << 16
+    info.create_system = 3
+    z.writestr(info, data.encode() if isinstance(data, str) else data)
 
 
 # ---------------------------------------------------------------------------
