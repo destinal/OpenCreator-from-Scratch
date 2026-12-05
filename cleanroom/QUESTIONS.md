@@ -45,3 +45,63 @@ reboot. It does not say who removes `Update`. If `run.sh` leaves it in place, ev
 flashes and reboots again. The implementation follows the specification: it does not remove
 the flag, and leaves that to `run.sh`. Should `app_startup.sh` rename `Update` before
 rebooting?
+
+**Q7 (CR5): the pins after a failed flash, and the entry timing.** The main text says to
+leave BOOT0 high after a failure and to wait about 100 ms; amendment A1 found that the
+original sets BOOT0 low and resets the chip after a failure too, and holds every step
+500 ms. **Answer (the owner, 2026-12-04, relayed by main): match the original.** After a
+failed flash BOOT0 is left low and the chip is reset, so it restarts what its flash holds;
+the entry steps use the original's 500 ms. Where the main text says otherwise, A1 as
+decided here wins. *Implemented: into the bootloader BOOT0 high, 500 ms, reset low, 500 ms,
+reset high, 500 ms; out of it, after a success and after a failure, BOOT0 low, 500 ms,
+reset low, 500 ms, reset high, 500 ms; both GPIOs unexported.*
+
+## Open (2026-12-04, from the clean room's work on amendments CR4 A2, CR5 A1 and CR8 A2)
+
+Each is implemented as stated under "Now"; none blocks a vector.
+
+**Q8 (CR5): GPIOs that were exported before the run.** A1's point 1 says to unexport GPIO 49
+and 50 "at the end of every run that exported them"; vector 11 says that after any run
+neither exists, and the original unexports both. Now: both are unexported after every run
+that drove the pins, also when something else had exported them before. Is that right, or
+should a GPIO found exported be left exported?
+
+**Q9 (CR5): how far "match the original" goes.** Q7's decision names the pins after a
+failure and the 500 ms steps. Now: also A1's 1 s between attempts. Not taken from the
+original, because the specification calls the replacement's behaviour safer on purpose: a
+bad HEX file is refused (the original flashes what it read); a silent chip is given up on
+after three attempts of two `0x7F` with 1 s waits, about 15 s in all (the original: four
+entries of four `0x7F` with 20 s waits, minutes); `STM32Write: success` is not printed
+(the original prints it before the read-back); exit status 1, not 255. Should any of these
+follow the original too? One value A1 does not state and that was not needed: whether the
+original waits between closing the port and setting BOOT0 low.
+
+**Q10 (CR4, CR5): what else the HEX reader refuses.** A2 says to refuse "only" a file with
+no data record, a data record below the first one's address, and an image over 512 KiB
+(with A1's bad checksum). Now the shared reader (`common/ihex.c`) also refuses, before the
+port is touched: a line that is not a record, a record type above 05, a file without an end
+record (cut short), data after the end record, and two records giving different values for
+one address. It honours a type 02 record (segment address) where A1 says the original
+ignores every type but 00, 01 and 04. All of these are malformed or unusual files that no
+OpenCreator build is; is refusing them wanted, or should they be read as the original does?
+
+**Q11 (CR8, `cmd_jpeg_display`): the pan position.** The main section says "the visible
+area"; A2 item 2 says only the first 480 x 800 of `/dev/fb0` is written and the pan position
+is not touched. Now: the picture is drawn (centred) in the visible area, which is the first
+480 x 800 whenever the pan offset is 0, as in the differential test. If the display is ever
+panned to the second frame, should the picture go to the first frame (as stock, unseen) or
+to the visible one (as now)?
+
+**Q12 (CR8, `cmd_pwm`): three things the host cannot show.**
+- `active_level=0` (vector 12, optional) is made as A2 says, from the counts and the hold
+  level: the pin's high and low times change places and the channel holds the pin high
+  when off. The start level stays the kernel driver's (0), so within a period the high part
+  may come at the other end than on stock (start level 0 there too, per A2 item 4, so
+  probably the same). Not checkable without the pin or the start-level register.
+- Between Kalico's `set_wc pc12 1 0` and its `disable_channels` (two processes, some
+  milliseconds) the pin is high, because the channel is still on and A2 item 2 allows
+  `set_wc H 0` to hold the active level while on, as stock does. If the buzzer should not
+  see even that, `set_wc H 0` could hold the idle level instead; say so.
+- `disable` and `disable_channels` now exit non-zero if the kernel refuses the idle duty or
+  the switch-off (they report "done" only when the pin is idle). Before, `disable` ignored
+  kernel errors.
