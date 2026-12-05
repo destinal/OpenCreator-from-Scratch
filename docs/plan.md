@@ -18,6 +18,11 @@
   2023.08.3. The SDK's branch gets no more fixes, and its host tools do not build with current
   host compilers. OCFS uses none of the SDK's additions. Ingenic's r6.0.0 toolchain is the
   external toolchain, as planned (rootfs/README.md).
+- **Root login (2026-12-04):** OCFS matches OpenCreator. OCFS writes no password or key
+  itself. Root's login is whatever OpenCreator's own install steps set up, which phase 4's
+  first boot runs as on any OpenCreator printer. The root filesystem must not conflict with
+  that step. Until that step has run, root has no usable login over the network (dropbear
+  refuses blank passwords).
 - **Q8, OpenCreator changes (2026-12-04):** not proposed upstream for now. OCFS carries its own
   small patches and wrappers at first boot. The installer's `devmem` write never runs on OCFS's
   kernel.
