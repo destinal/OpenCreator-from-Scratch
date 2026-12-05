@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The printer's controller chips, as early as they can be reached: right after usershare
+# (the flashers) and userdata (the notes) are mounted, a chip that OCFS has not flashed yet,
+# or whose flash broke off, is flashed at once (firstboot/steps/mcu.sh early, docs/chips.md
+# "How soon"). Nothing to do on most boots: then this takes no time.
+MCU=/usr/share/ocfs/firstboot/steps/mcu.sh
+case "$1" in
+start|"")
+	if [ -f "$MCU" ] && grep -q ' /usr/data ' /proc/mounts && grep -q ' /usr/prog ' /proc/mounts; then
+		/bin/sh "$MCU" early
+	fi
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

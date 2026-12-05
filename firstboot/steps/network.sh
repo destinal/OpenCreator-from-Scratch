@@ -104,7 +104,14 @@ step() {  # NAME COMMAND...
 # Moonraker is there, because without Moonraker Klipper's start-up stopped (the filament
 # changer's start-up macro needs Moonraker's database); and for the timelapse macros, when
 # nothing is printing.
-restart_klipper() { sh "$OC/startup/commands/restart-klipper.sh" >/dev/null 2>&1 || true; }
+# Klipper started again so that it finds Moonraker (and later the timelapse macros). Through
+# Klipper itself where it answers (FIRMWARE_RESTART: a Klipper that was ready and is simply
+# stopped leaves the mainboard's chip shut down, and the next start then ends in "Can not
+# update MCU 'mcu' config as it is shutdown"); else OpenCreator's own restart.
+restart_klipper() {
+    sh "$(dirname "$0")/mcu.sh" klippy-restart >/dev/null 2>&1 ||
+        sh "$OC/startup/commands/restart-klipper.sh" >/dev/null 2>&1 || true
+}
 printing() {
     case $(curl -s -m 5 "http://127.0.0.1:7125/printer/objects/query?print_stats=state" 2>/dev/null |
         sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p') in

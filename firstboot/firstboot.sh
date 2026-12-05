@@ -168,6 +168,19 @@ etc_setup() {
 }
 
 # ---- 3. usershare -------------------------------------------------------------------------
+# The touch driver, for the model question: loaded with the parameters OpenCreator's
+# driver.sh gives it (opencreator-fs, firmware/driver.sh: the bus, the reset and interrupt
+# pins, the ranges), so that the question sees the touches GrumpyScreen sees later, and so
+# that driver.sh's own insmod later in this boot finds the module loaded the same way.
+load_touch() {
+    grep -q '^gt9xx_touch ' /proc/modules 2>/dev/null && return 0
+    insmod "$SEED/usershare/modules/gt9xx_touch.ko" gtp_i2c_bus_num=0 \
+        gtp_x_coords_min=0 gtp_y_coords_min=0 gtp_x_coords_max=800 gtp_y_coords_max=480 \
+        gtp_x_coords_flip=0 gtp_y_coords_flip=0 gtp_x_y_coords_exchange=0 gtp_version=0x4 \
+        gtp_regulator_name=-1 gtp_power_on_gpio=-1 gtp_reset_gpio=PC08 gtp_irq_gpio=PC07 \
+        gtp_max_touch_number=2 2>/dev/null
+}
+
 usershare() {
     step=usershare
     # nginx: OpenCreator starts /usr/prog/nginx/sbin/nginx with /usr/prog/nginx as its prefix
@@ -192,7 +205,7 @@ usershare() {
     if ! grep -q '^[[:space:]]*MACHINE=Creator5' "$PROG/app_startup.sh" 2>/dev/null &&
         [ ! -s "$DATA/ocfs-machine" ]; then
         say "the printer's model is not known: it is asked on the touchscreen"
-        insmod "$SEED/usershare/modules/gt9xx_touch.ko" 2>/dev/null
+        load_touch
     fi
     out=$(sh "$SEED/usershare-setup.sh" "$SEED" "$OC" 2>&1) || fail "usershare-setup.sh: $out"
     say "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
@@ -225,7 +238,7 @@ stack() {
     if [ -z "$R" ] && ! grep -q '^[[:space:]]*MACHINE=Creator5' "$PROG/app_startup.sh" 2>/dev/null &&
         [ ! -s "$DATA/ocfs-machine" ]; then
         say "the printer's model is not known: it is asked on the touchscreen"
-        insmod "$SEED/usershare/modules/gt9xx_touch.ko" 2>/dev/null
+        load_touch
         m=$(ocfs-ask-model 2>/dev/null)
         case $m in
         Creator5|Creator5Pro) echo "$m" > "$DATA/ocfs-machine" && say "model $m chosen on the touchscreen" ;;
@@ -272,6 +285,8 @@ say "OCFS $VERSION: setting up usershare (was: $(cat "$STAMP" 2>/dev/null || ech
 guard
 etc_setup
 usershare
+# the chips, as early as the flashers are in place and before the long install (steps/mcu.sh)
+[ -n "$R" ] || [ ! -f "$SHARE/firstboot/steps/mcu.sh" ] || sh "$SHARE/firstboot/steps/mcu.sh" early
 userdata
 stack
 settle

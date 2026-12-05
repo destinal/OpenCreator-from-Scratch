@@ -4,6 +4,12 @@
 # (/usr/share/ocfs/seed/mcu: eBoard.hex, heaterBoard.hex, levelBoard.hex, mainBoardGD.hex,
 # their SHA256SUMS, and VERSION, the version the chips then report). docs/chips.md.
 #
+#   mcu.sh early   every boot, as soon as usershare and userdata are there (S22ocfsmcu),
+#                  and in the first boot right after usershare is set up, before the
+#                  long install: the chips not yet flashed are flashed at once. This is
+#                  the earliest OCFS can reach a board after power-on, in case a boot
+#                  stage does not wait for ever (docs/chips.md, "How soon"). What it
+#                  could not flash is left for the next two steps.
 #   mcu.sh stage   every boot, before the printer's software starts (S96ocfsmcu): which
 #                  chips were not yet flashed with this root file system's images
 #                  (/usr/data/ocfs/mcu-flashed)? Those are left for this power-on in
@@ -28,6 +34,7 @@
 set -u
 
 M=${OCFS_MCU_SEED:-/usr/share/ocfs/seed/mcu}
+SEEDSHARE=${OCFS_SEED_USERSHARE:-/usr/share/ocfs/seed/usershare}
 DATA=${OCFS_DATA:-/usr/data}
 OC=$DATA/opencreator
 PEND=$OC/mcu-flash-pending
@@ -112,7 +119,16 @@ image_ok() {  # FILE PATH
     return 0
 }
 
-control() { ls -d /usr/prog/PROGRAM/control/[0-9]* 2>/dev/null | sort | tail -n 1; }
+# the flashers: usershare's, where OpenCreator looks for them; else this root file system's
+# own copy of the same two (an empty printer's first boot has not set usershare up yet when
+# the chips are first flashed; a usershare that lost them)
+control() {
+    for d in $(ls -d /usr/prog/PROGRAM/control/[0-9]* 2>/dev/null | sort -r) \
+        $(ls -d "$SEEDSHARE"/PROGRAM/control/[0-9]* 2>/dev/null | sort -r); do
+        [ -x "$d/IAPCommand" ] && [ -x "$d/ISPCommand" ] && { echo "$d"; return 0; }
+    done
+    return 1
+}
 
 # OpenCreator's updater keeps a note of its own (the checksum of the file in its checkout
 # that each chip was last flashed with) and flashes a chip that has none. It skips a chip
@@ -153,7 +169,10 @@ EOF2
 
 stage() {
     [ -f "$M/SHA256SUMS" ] || { echo "ocfs chips: this root file system has no chip images (seed/mcu)"; return 0; }
-    [ -f "$OC/startup/startup.sh" ] || { echo "ocfs chips: no OpenCreator on userdata yet: nothing staged"; return 0; }
+    if [ -z "${EARLY:-}" ]; then
+        [ -f "$OC/startup/startup.sh" ] || { echo "ocfs chips: no OpenCreator on userdata yet: nothing staged"; return 0; }
+        rm -rf "$DATA/ocfs/mcu-early"
+    fi
     mkdir -p "$DATA/ocfs"
     need=
     for f in $BOARDS; do
@@ -165,7 +184,7 @@ stage() {
         tell_updater
         return 0
     fi
-    if [ -e "$PEND" ] && [ ! -f "$PEND/.ocfs" ]; then
+    if [ -z "${EARLY:-}" ] && [ -e "$PEND" ] && [ ! -f "$PEND/.ocfs" ]; then
         # a flash somebody else left for this power-on (OpenCreator's installer or updater):
         # OCFS's images come first; the folder is kept, out of the way
         n=1; while [ -e "$DATA/ocfs/backup/mcu-flash-pending.$n" ]; do n=$((n + 1)); done
@@ -179,7 +198,17 @@ stage() {
     printf '#!/bin/sh\n# Written by OCFS (firstboot/steps/mcu.sh stage): the chips OCFS has not flashed yet.\nexec /bin/sh %s flash\n' "$SELF" > "$PEND.ocfs-new/flash.sh"
     chmod 755 "$PEND.ocfs-new/flash.sh"
     rm -rf "$PEND"; mv "$PEND.ocfs-new" "$PEND"; sync
-    say "to flash at this power-on (Kalico $(cat "$M/VERSION" 2>/dev/null)):$need"
+    say "to flash at this power-on (Kalico $(cat "$M/VERSION" 2>/dev/null)):$need${EARLY:+ (now, $(cut -d. -f1 /proc/uptime) s after the start)}"
+}
+
+# The same two steps at once, from OCFS's own folder: no OpenCreator is needed for it.
+early() {
+    EARLY=1
+    PEND=$DATA/ocfs/mcu-early
+    C=$(control)
+    [ -x "$C/IAPCommand" ] && [ -x "$C/ISPCommand" ] || return 0
+    grep -q " $DATA " /proc/mounts || return 0
+    stage && flash
 }
 
 flash() {
@@ -188,7 +217,7 @@ flash() {
     trap 'rmdir "$LOCK" 2>/dev/null' EXIT
     C=$(control)
     if [ ! -x "$C/IAPCommand" ] || [ ! -x "$C/ISPCommand" ]; then
-        say "no flashers on usershare (/usr/prog/PROGRAM/control): nothing flashed, tried again at the next power-on"
+        say "no flashers on usershare (/usr/prog/PROGRAM/control) or in this root file system: nothing flashed, tried again at the next power-on"
         return 0
     fi
     left=; done_now=
@@ -237,7 +266,7 @@ flash() {
 
 # Klipper's own API socket (no Moonraker needed): "state" and the chips' versions, or a
 # message onto the screen and the web interface's console
-klippy() {  # info | say TEXT
+klippy() {  # info | say TEXT | restart
     [ -x "$PY" ] && [ -S "$UDS" ] || return 1
     "$PY" - "$UDS" "$@" <<'EOF'
 import json, socket, sys
@@ -253,6 +282,10 @@ def call(method, params):
             break
         buf += d
     return json.loads(buf.split(b"\x03")[0].decode()).get("result", {})
+if sys.argv[2] == "restart":
+    # Klipper's FIRMWARE_RESTART: the chips are reset and Klipper starts again
+    s.sendall(json.dumps({"id": 1, "method": "gcode/firmware_restart", "params": {}}).encode() + b"\x03")
+    sys.exit(0)
 if sys.argv[2] == "say":
     call("gcode/script", {"script": 'RESPOND MSG="%s"' % sys.argv[3].replace('"', "'")})
     sys.exit(0)
@@ -328,6 +361,7 @@ check() {
         echo "$(seed_sum "$f")  $f" >> "$COUNT"
         note "$f"
         say "$name: Klipper cannot reach it (${msg:-no message}): it is flashed again at the next power-on - switch the printer off, wait ten seconds, switch it on"
+        klippy say "OCFS: the $name board does not answer. Switch the printer off, wait ten seconds and switch it on: it is flashed again then" 2>/dev/null
     done
     return 0
 }
@@ -343,10 +377,12 @@ status() {
 }
 
 case ${1:-} in
+klippy-restart) klippy restart ;;
+early) early ;;
 stage) stage ;;
 flash) flash ;;
 check) check ;;
 status) status ;;
 range) hex_range "$2" ;;
-*) echo "usage: mcu.sh stage|flash|check|status" >&2; exit 2 ;;
+*) echo "usage: mcu.sh early|stage|flash|check|status" >&2; exit 2 ;;
 esac
