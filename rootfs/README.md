@@ -113,7 +113,8 @@ installer and scripts can change `/etc`. Changing state under `/var` goes to `/t
    compared. A kept `/etc` from FlashForge's firmware went aside in step 1: it hid OCFS's
    certificates, its `os-release` and its init scripts.
 3. **usershare.** nginx's folder (`/usr/prog/nginx`: a link to `/usr/sbin/nginx`, OCFS's
-   `nginx.conf`, `mime.types`), then the clean-room set-up (CR2's `usershare-setup.sh`):
+   `nginx.conf`, `mime.types`), an empty `/usr/prog/mjpg-streamer` (OpenCreator's camera
+   start-up changes into it before it starts any streamer), then the clean-room set-up (CR2's `usershare-setup.sh`):
    OCFS's three modules, the two flashers, OpenCreator's early hook and launcher, and CR1's
    `app_startup.sh` with the printer's model (kept from the script that was there, else from
    `/usr/data/ocfs-machine`, else asked on the touchscreen).
@@ -122,11 +123,18 @@ installer and scripts can change `/etc`. Changing state under `/var` goes to `/t
    `firstboot/steps/` (not written yet: docs/plan.md, phase 4b). A kept OpenCreator install
    is left as it is.
 6. **Settle.** A `camera.conf` that chooses mjpg-streamer is switched to ustreamer (OCFS has
-   no mjpg-streamer, plan Q6); the old file is kept beside it.
+   no mjpg-streamer, plan Q6); the old file is kept beside it. What OpenCreator's installer
+   had written into the old `/etc` is written into the new one by the installer's own steps
+   from the seed (`/usr/share/ocfs/seed/installer`, the pinned touchscreen-installer as it
+   is): its root login (`enable-root.sh`), and Entware's folders on the login shell's PATH.
 
 When every step worked it writes the OCFS version to `/usr/prog/.ocfs-firstboot`; otherwise
-the next boot runs it again. Its log is `/usr/data/ocfs/firstboot.log`. The root login is not
-touched: OCFS writes no password (docs/plan.md, "Root login").
+the next boot runs it again. Its log is `/usr/data/ocfs/firstboot.log`. OCFS writes no
+password or key of its own (docs/plan.md, "Root login" and Q21).
+
+OpenCreator's early hook `/usr/prog/module/driver.sh` is written again by first boot, as
+OpenCreator's installer and updater write it. Anything else that keeps a line in that file
+(the scribbler emulator's adb start line, for one) has to put it back.
 
 ## Commands
 
