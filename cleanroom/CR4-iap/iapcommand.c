@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 /*
  * IAPCommand: flash the Creator 5's eBoard, heaterBoard or levelBoard through the boot stage
- * resident in each chip. OCFS clean-room part CR4 (cleanroom/CR4-iap.md, amendment A1).
+ * resident in each chip. OCFS clean-room part CR4 (cleanroom/CR4-iap.md, amendments A1, A2).
  *
  *   IAPCommand [-verbose] HEXFILE [TTY [BAUD]]       (defaults /dev/ttyS5, 115200; 8N1)
  *
@@ -13,8 +13,11 @@
  * 3 waits. Then "sendFileSuccessful", EOT, and "STM32Write: success" if the board answers
  * 0x06. Exit 0 once every frame was acknowledged. No GPIO; never sends 'A'.
  *
- * The HEX file is checked before the port is opened: a bad record or a gap in the image (the
- * frames carry no address) is refused.
+ * The image (A2) is the address range from the file's first data record to the end of its
+ * highest data; every byte no record wrote is 0xFF, so a gap in the file is sent as 0xFF and
+ * the bytes after it land where they belong (the frames carry no address). The HEX file is
+ * checked before the port is opened. Refused: a bad record, a file without data, a data record
+ * below the first data record's address, an image longer than 512 KiB.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -35,6 +38,7 @@
 #define CONNECT_TRIES 4
 #define FRAME_WAITS 3
 #define REPLY_MS 5000
+#define MAX_IMAGE (512u << 10) /* more than any of the three chips holds */
 
 static int verbose;
 
@@ -124,15 +128,25 @@ int main(int argc, char **argv)
 		msg("refused: %s", err);
 		return 1;
 	}
+	if (img.base < img.first) {
+		msg("refused: %s has data at 0x%08x, below its first data record (0x%08x)",
+		    args[0], img.base, img.first);
+		ihex_free(&img);
+		return 1;
+	}
+	if (img.size > MAX_IMAGE) {
+		msg("refused: %s holds %u bytes from 0x%08x; the longest image is %u",
+		    args[0], img.size, img.base, MAX_IMAGE);
+		ihex_free(&img);
+		return 1;
+	}
+	uint32_t unwritten = 0;
 	for (uint32_t i = 0; i < img.size; i++)
-		if (!img.used[i]) {
-			msg("refused: %s has a gap at 0x%08x; the board takes only a contiguous image",
-			    args[0], img.base + i);
-			ihex_free(&img);
-			return 1;
-		}
+		unwritten += !img.used[i];
 	unsigned frames = (img.size + BLOCK - 1) / BLOCK;
 	msg("%s: %u bytes from 0x%08x, %u frames", args[0], img.size, img.base, frames);
+	if (unwritten)
+		msg("%u bytes inside the image have no record: sent as 0xFF", unwritten);
 
 	int fd = serial_open(args[1], (unsigned)baud, 'N');
 	if (fd < 0) {

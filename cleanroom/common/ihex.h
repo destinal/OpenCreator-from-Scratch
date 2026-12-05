@@ -10,6 +10,7 @@
 
 struct ihex_image {
 	uint32_t base;  /* lowest address with data */
+	uint32_t first; /* address of the file's first data record (CR4 lays its frames from it) */
 	uint32_t size;  /* from base to the end of the highest data byte */
 	uint8_t *data;  /* size bytes; addresses without data are 0xFF */
 	uint8_t *used;  /* size flags: 1 where the file gave a byte */

@@ -35,3 +35,17 @@ The first version followed Q4 (XMODEM-1K). It was replaced as described below.
 - I reimplemented CR4 from `cleanroom/CR4-iap.md` amendment A1 at OCFS commit 99d9404: the link,
   the session, the frame layout, the image rules and the vectors (frames and exchanges A-E,
   in `host-tests/`). The XMODEM-1K version (from Q4) is gone. I read nothing else for it.
+
+## Amendment A2 (2026-12-04)
+
+- `cleanroom/CR4-iap.md` amendment A2 at OCFS commit cde5ed0, with `cleanroom/README.md`,
+  `cleanroom/QUESTIONS.md` and `docs/test-plan.md` at the same commit. I read nothing else
+  for it; in particular not OpenCreator's `eBoard.hex`, whose shape (40 frames, a two-byte
+  gap at 0x08019B5E, a type 05 record) I took from A2. `host-tests/` builds images of that
+  shape for exchange I and uses the real files only when `OPENCREATOR_FS` is set.
+- What changed: a gap in the file is sent as 0xFF instead of refused; the image runs from
+  the first data record's address (`common/ihex` now reports it); refused before the port is
+  touched are a bad record, a file without data, a data record below the first one's
+  address, and an image longer than 512 KiB. The connect already discarded before sending.
+- Tests: A2's vectors F, G, H and I in `host-tests/` (their frame headers and CRCs are
+  A2's); the three refusals also in `tests/run.sh`.

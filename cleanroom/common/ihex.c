@@ -48,7 +48,7 @@ int ihex_load(const char *path, struct ihex_image *img, char *err, size_t errlen
 
 	struct rec *recs = NULL;
 	size_t nrec = 0, cap = 0;
-	uint32_t upper = 0, lo = UINT32_MAX, hi = 0;
+	uint32_t upper = 0, lo = UINT32_MAX, hi = 0, first = 0;
 	int ended = 0, rc = -1;
 	char line[1024];
 	unsigned lineno = 0;
@@ -113,6 +113,8 @@ int ihex_load(const char *path, struct ihex_image *img, char *err, size_t errlen
 				}
 				recs = r;
 			}
+			if (nrec == 0)
+				first = (uint32_t)a;
 			recs[nrec].addr = (uint32_t)a;
 			recs[nrec].len = len;
 			memcpy(recs[nrec].bytes, b + 4, len);
@@ -165,6 +167,7 @@ int ihex_load(const char *path, struct ihex_image *img, char *err, size_t errlen
 		goto out;
 	}
 	img->base = lo;
+	img->first = first;
 	img->size = hi - lo;
 	img->data = malloc(img->size);
 	img->used = calloc(img->size, 1);

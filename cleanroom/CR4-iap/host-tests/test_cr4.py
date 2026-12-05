@@ -1,7 +1,13 @@
 # SPDX-License-Identifier: MIT
-"""CR4 test vectors (cleanroom/CR4-iap.md, amendment A1) against a stand-in boot stage on a
-pseudo-terminal: the frame vectors (iap-16, iap-1500, iap-2048) and exchanges A-E, plus the
-replacement's own refusals (bad checksum, gap in the image).
+"""CR4 test vectors (cleanroom/CR4-iap.md, amendments A1 and A2) against a stand-in boot
+stage on a pseudo-terminal: A1's frame vectors (iap-16, iap-1500, iap-2048) and exchanges A-E;
+A2's images with gaps (F iap-gap-in-block, G iap-gap-across: the gap is sent as 0xFF), H
+(iap-wrap) and I; and the refusals (bad checksum, no data, data below the first data record,
+more than 512 KiB).
+Exchange I uses OpenCreator's eBoard.hex, heaterBoard.hex and levelBoard.hex when
+OPENCREATOR_FS points at a checkout of opencreator-fs; without it, images of our own with
+the shape A2 gives for them (40, 32 and 30 frames, the eBoard's two-byte gap at 0x08019B5E,
+a type 05 record).
 Run: python3 -m unittest discover -s cleanroom/CR4-iap/host-tests
 OCFS_TEST_EXE=<program> runs another build (e.g. the MIPS one through qemu-user).
 """
@@ -32,12 +38,31 @@ IAP_1500 = bytes((7 * i + 3) % 256 for i in range(1500))
 IAP_2048 = bytes(i % 256 for i in range(2048))
 
 # (image, frame) -> (bytes 0-3, CRC bytes, last 6 bytes), from A1's table
+IAP_GAP_HEAD = bytes((3 * i + 5) % 256 for i in range(1008))
+IAP_GAP_TAIL = bytes((11 * j + 5) % 256 for j in range(490))
+IAP_WRAP = bytes((29 * i + 5) % 256 for i in range(300 * 1024 + 100))
+START_RECORD = ":0400000508010000EE\n"     # type 05 (start address), ignored
+
+
+def with_start_record(text):
+    """The HEX text with a type 05 record before its end record, as OpenCreator's builds."""
+    lines = text.splitlines()
+    return "\n".join(lines[:-1] + [START_RECORD.strip(), lines[-1]]) + "\n"
+
+
 FRAME_VECTORS = {
     ("iap-16", 0): ("01 00 10 00", "8e 7e", "ff ff ff ff 8e 7e"),
     ("iap-1500", 0): ("01 00 00 04", "e2 7b", "e7 ee f5 fc e2 7b"),
     ("iap-1500", 1): ("01 01 dc 01", "61 46", "ff ff ff ff 61 46"),
     ("iap-2048", 0): ("01 00 00 04", "e0 c2", "fc fd fe ff e0 c2"),
     ("iap-2048", 1): ("01 01 00 04", "e0 c2", "fc fd fe ff e0 c2"),
+    # A2 (bytes 0-3 and the CRC; the last 6 bytes follow from them)
+    ("iap-gap-in-block", 0): ("01 00 00 04", "8f 0d", None),
+    ("iap-gap-in-block", 1): ("01 01 dc 01", "c1 58", None),
+    ("iap-gap-across", 0): ("01 00 00 04", "96 e0", None),
+    ("iap-gap-across", 1): ("01 01 fa 01", "22 20", None),
+    ("iap-wrap", 256): ("01 00 00 04", None, None),
+    ("iap-wrap", 300): ("01 2c 64 00", "d9 5f", None),
 }
 
 
@@ -161,8 +186,10 @@ class IAP(unittest.TestCase):
             want = FRAME_VECTORS.get((name, n))
             if want:
                 self.assertEqual(frame[:4], hx(want[0]), (name, n))
-                self.assertEqual(frame[1028:], hx(want[1]), (name, n))
-                self.assertEqual(frame[-6:], hx(want[2]), (name, n))
+                if want[1]:
+                    self.assertEqual(frame[1028:], hx(want[1]), (name, n))
+                if want[2]:
+                    self.assertEqual(frame[-6:], hx(want[2]), (name, n))
             # the payload is the image's block, padded with 0xFF
             block = image[n * 1024:(n + 1) * 1024]
             self.assertEqual(frame[4:4 + len(block)], block)
@@ -198,12 +225,72 @@ class IAP(unittest.TestCase):
         self.check_frames("iap-2048", b.frames(), IAP_2048)
         self.assertNotIn(ord("A"), b.rx[:1])
 
-    def test_block_number_wraps(self):
-        image = bytes((i * 13) & 0xFF for i in range(300 * 1024))
-        r, b, _ = self.flash(hexfile({0x08010000: image}))
+    def good(self, r, b, frames):
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual([f[1] for f in b.frames()], [n & 0xFF for n in range(300)])
-        self.check_frames("big", b.frames(), image)
+        self.assertIn("sendFileSuccessful", r.stdout)
+        self.assertIn("STM32Write: success", r.stdout)
+        self.assertEqual(len(b.frames()), frames)
+        self.assertEqual(b.events[-1], ("eot",))
+        self.assertEqual(bytes(b.rx), b"C" + b"".join(b.frames()) + bytes([EOT]))
+
+    def test_f_gap_in_block(self):
+        r, b, _ = self.flash(hexfile({0x08010000: IAP_GAP_HEAD, 0x08010000 + 1010: IAP_GAP_TAIL}))
+        self.good(r, b, 2)
+        image = IAP_GAP_HEAD + b"\xff\xff" + IAP_GAP_TAIL
+        self.assertEqual(len(image), 1500)
+        self.check_frames("iap-gap-in-block", b.frames(), image)
+        self.assertEqual(b.frames()[0][4 + 1008:4 + 1010], b"\xff\xff")
+
+    def test_g_gap_across_blocks(self):
+        r, b, _ = self.flash(hexfile({0x08010000: IAP_GAP_HEAD, 0x08010000 + 1040: IAP_GAP_TAIL}))
+        self.good(r, b, 2)
+        image = IAP_GAP_HEAD + b"\xff" * 32 + IAP_GAP_TAIL
+        self.check_frames("iap-gap-across", b.frames(), image)
+        self.assertEqual(b.frames()[0][4 + 1008:4 + 1024], b"\xff" * 16)
+        self.assertEqual(b.frames()[1][4:4 + 16 + 490], b"\xff" * 16 + IAP_GAP_TAIL)
+
+    def test_h_block_number_wraps(self):
+        r, b, _ = self.flash(hexfile({0x08010000: IAP_WRAP}))
+        self.good(r, b, 301)
+        self.assertEqual([f[1] for f in b.frames()], list(range(256)) + list(range(45)))
+        self.check_frames("iap-wrap", b.frames(), IAP_WRAP)
+
+    def test_i_shaped_like_opencreators_builds(self):
+        """Our own images with the shape A2 gives for OpenCreator's three builds."""
+        gap = 0x08019B5E - 0x08010000
+        ebody = bytes((5 * i + 1) % 256 for i in range(40 * 1024 - 300))
+        cases = (
+            ("eBoard", {0x08010000: ebody[:gap], 0x08010000 + gap + 2: ebody[gap + 2:]},
+             ebody[:gap] + b"\xff\xff" + ebody[gap + 2:], 40),
+            ("heaterBoard", {0x08010000: ebody[:32 * 1024 - 8]}, ebody[:32 * 1024 - 8], 32),
+            ("levelBoard", {0x08004000: ebody[:29 * 1024 + 1]}, ebody[:29 * 1024 + 1], 30),
+        )
+        for name, segments, image, frames in cases:
+            self.tearDown()
+            self.setUp()
+            r, b, _ = self.flash(with_start_record(hexfile(segments)))
+            self.good(r, b, frames)
+            self.check_frames(name, b.frames(), image)
+
+    @unittest.skipUnless(os.environ.get("OPENCREATOR_FS"), "OPENCREATOR_FS not set")
+    def test_i_opencreators_builds(self):
+        root = os.environ["OPENCREATOR_FS"]
+        for name, frames in (("eBoard", 40), ("heaterBoard", 32), ("levelBoard", 30)):
+            for sub in ("mcu-firmware", "fs/usr/data/opencreator/mcu-firmware"):
+                path = os.path.join(root, sub, name + ".hex")
+                if os.path.exists(path):
+                    break
+            else:
+                self.fail("no %s.hex under %s" % (name, root))
+            with open(path) as f:
+                text = f.read()
+            self.tearDown()
+            self.setUp()
+            r, b, _ = self.flash(text)
+            self.good(r, b, frames)
+            for n, frame in enumerate(b.frames()):
+                self.assertEqual(frame[:2], bytes([1, n]))
+                self.assertEqual(frame[1028:], binascii.crc_hqx(frame[4:1028], 0).to_bytes(2, "little"))
 
     def test_b_nak_once(self):
         r, b, _ = self.flash(hexfile({0x08010000: IAP_1500}), nak_once=(0,))
@@ -244,11 +331,42 @@ class IAP(unittest.TestCase):
         self.no_success(r)
         self.assertEqual(bytes(b.rx), b"")
 
-    def test_gap_refused(self):
-        r, b, _ = self.flash(hexfile({0x08010000: b"\x01" * 32, 0x08010100: b"\x02" * 32}))
+    def refused(self, text):
+        r, b, _ = self.flash(text)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("gap", r.stdout)
-        self.assertEqual(bytes(b.rx), b"")
+        self.assertIn("refused", r.stdout)
+        self.no_success(r)
+        self.assertEqual(bytes(b.rx), b"")                   # nothing sent to the board
+        return r
+
+    def test_no_data_refused(self):
+        self.refused(":020000040801F1\n:00000001FF\n")
+
+    def test_data_below_the_first_record_refused(self):
+        high = hexfile({0x08010100: b"\x02" * 32}).splitlines()[:-1]
+        low = hexfile({0x08010000: b"\x01" * 32}).splitlines()
+        r = self.refused("\n".join(high + low) + "\n")
+        self.assertIn("below", r.stdout)
+
+    def test_records_out_of_order_above_the_first_are_taken(self):
+        a, b_, c = b"\x01" * 32, b"\x02" * 32, b"\x03" * 32
+        first = hexfile({0x08010000: a}).splitlines()[:-1]
+        third = hexfile({0x08010040: c}).splitlines()[:-1]
+        second = hexfile({0x08010020: b_}).splitlines()
+        r, b, _ = self.flash("\n".join(first + third + second) + "\n")
+        self.good(r, b, 1)
+        self.check_frames("out-of-order", b.frames(), a + b_ + c)
+
+    def test_longer_than_512k_refused(self):
+        self.refused(hexfile({0x08010000: b"\x55" * (512 * 1024 + 1)}))
+
+    def test_512k_is_taken_as_far_as_the_check_goes(self):
+        # 512 KiB exactly is not refused (a silent board: it fails at the connect instead)
+        r, b, _ = self.flash(hexfile({0x08010000: b"\x55" * 16, 0x08010000 + 512 * 1024 - 16: b"\x66" * 16}),
+                             connect=DECLINE)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("declined", r.stdout)
+        self.assertIn("512 frames", r.stdout)
 
 
 if __name__ == "__main__":
