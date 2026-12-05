@@ -112,3 +112,84 @@ Q13):
 | The four chips flashed with CR4/CR5 and Klipper ready | the emulator's boot-stage models are not the real chips |
 | A print, power-cycle, and OpenCreator's updater | end to end on the real thing |
 | Recovery: the printer can be put back to FlashForge's firmware with the cloner | the escape route works before anyone else flashes OCFS |
+
+## 5. Results
+
+Each entry says what was run, on what, and what was seen. "Blocked by an emulator gap" means
+the test could not show anything about OCFS because scribbler does not model the hardware
+yet: it is neither a pass nor a failure, and it is run again when the emulator can.
+
+### Phase 3, 2026-12-04: the root file system in an emulated Creator 5 Pro
+
+**Set-up.** A test printer ("test - ocfs rootfs", `flashforge-creator5-pro`, Wi-Fi, adb) made
+from an eMMC image of an OpenCreator printer, never published. `out/xImage` and
+`out/rootfs.squashfs` (OCFS eee2985; 11.3 MiB) were written into its active slot (kernel2,
+rootfs2). Its usershare and userdata were those of the OpenCreator install, with OCFS's
+kernel modules. Phase 4's first boot does not exist yet, so its clean-room steps were run by
+hand over adb, as first boot will: `usershare-setup.sh`, `install-app-startup.sh`,
+`firmwareres-defaults.sh` from `/usr/share/ocfs/seed`. Speed-ups: none for the boots and the
+tests; fast heating for the print in `CR3-print`.
+
+**Boot (seen, no speed-ups).**
+
+| Check | Seen |
+|---|---|
+| OCFS's kernel starts OCFS's root file system | `Linux creator5 5.10.186+`, squashfs root read-only, `/etc/os-release` says OCFS; login prompt on the console |
+| S09 | `/dev/mmcblk0p6` on `/usr/prog`, ext4, `sync` |
+| S11 | `/usr/prog/module/driver.sh` ran: `/tmp/early.log` ("early boot hook"), the adb daemon it starts answered |
+| S21 | `/dev/mmcblk0p7` on `/usr/data`, ext4, `sync` |
+| S22 | the random seed saved to `/usr/data/ocfs/seedrng`, and credited at the next boot |
+| S50 | dropbear running, its key folder `/usr/data/ocfs/dropbear` made |
+| S99 | `app_startup.sh` (FlashForge's on the first boots, then CR1's): `/etc` bound from `/usr/prog/etc`, `soc_mcu`, `8821cu`, `gt9xx_touch` loaded, `firmwareExe` started |
+| OpenCreator on top | `/tmp/opencreator.log`: every start-up script launched; Wi-Fi joined (`wpa_supplicant` and `udhcpc` of this root file system); Klipper (Kalico) ready with all four chips 80 to 125 s after power-on (`scribbler wait ID ready`); Moonraker, nginx with Fluidd (HTTP 200), ustreamer (a snapshot, HTTP 200), GrumpyScreen on the frame buffer (read back from `/dev/fb0`) |
+| Legacy-NaN programs without `devmem` | Entware's `opkg --version` ran; `busybox devmem`: "applet not found"; `/proc/cmdline` ends `ieee754=relaxed` |
+| Restart | stopped and started about ten times; Klipper ready each time |
+
+**Empty partitions (seen, no speed-ups).** usershare and userdata were filled with zeros.
+The next boot's console: `mount_mmc_ext4: /dev/mmcblk0p6 (usershare) has no file system:
+formatting it (first boot)`, the same for `/dev/mmcblk0p7 (userdata)`, both mounted, then
+S22firstboot's line that there is no first-boot program yet, and a login prompt. The boot
+after that formatted nothing and mounted both. Checked afterwards from the image: both file
+systems clean (`e2fsck -fn`), labels `usershare` and `userdata`, no `orphan_file` or
+`metadata_csum_seed` feature, userdata holding `ocfs/dropbear` and `ocfs/seedrng`.
+
+**Found and fixed in the root file system:** the toolchain check's three settings; the seed
+folder on a read-only root; `/var/db`; `modprobe` complaining about `/lib/modules`; BusyBox
+without `stat` (the tests use it); the seed folder's parent on a new userdata.
+
+**Found, for later phases:**
+
+- A kept usershare has `/usr/prog/etc` from the stock system, and CR1 binds it over OCFS's
+  `/etc`. Then OCFS's own `/etc` files are hidden: the CA bundle (`curl https://...` fails
+  with "error adding trust anchors"; plain HTTP and `curl -k` work), `/etc/dropbear`,
+  `os-release`. First boot (phase 4) must replace or merge `/usr/prog/etc` on a kept
+  usershare. On an empty usershare CR1 copies OCFS's `/etc`, and this does not arise.
+- OpenCreator's `09-emmc-clock.sh` calls `busybox devmem` (plan Q8): it fails harmlessly here.
+- `out/modules` must be rebuilt (`./build.sh modules`) after CR6 changes, before
+  `./build.sh rootfs`: the seed takes the modules from there.
+
+### The clean-room parts on the target, 2026-12-04
+
+`ocfs-run-tests`, then `ocfs-run-tests --destructive CR3-print CR4-iap CR5-isp`, on the
+printer above with the clean room's fixes of 2026-12-04 (CR4 amendment A2, CR5 A1, CR8 A2).
+CR6's register vectors use the tests' own read-only register reader
+(`/usr/libexec/ocfs-tests/devmem`, rootfs/README.md).
+
+| Part | Result | Vectors |
+|---|---|---|
+| CR1 start-up | **pass** | all 14: the four live checks (after a boot with CR1's own script), the seven sandbox vectors, the three model vectors (the prompt with synthetic touch events) |
+| CR2 usershare | **pass, one finding** | 8 of 9. `modes` fails on this kept usershare: `wifi/wpa_supplicant.conf` is mode 600 (the file was there before and is kept, as CR2 says), the test expects 644 |
+| CR3 defaults | **pass** | all 7, with Klipper ready and `C5_PRINT_Z_PLAN` answering |
+| CR3 print (destructive) | **pass, in two runs** | plate off (`scribbler control ID plate=off`): `calibrate-t0`, `calibrate-t1`, `save-json`, `no-errors` pass, and OpenCreator cancels the print ("build plate not detected"). Plate on: the print completes (585 s, fast heating, OpenCreator's own bed mesh) and the two calibrations refuse ("Build plate may still be installed"). No single run can pass all five: the plate must be put back between the calibration and the print. A run started within seconds of "ready" fails at `G28` ("Missing dock confirmation"), before the boards' first button report |
+| CR4 `IAPCommand` | **refusals pass; upload blocked by an emulator gap** | `refuse-bad-hex`, `refuse-below`, `refuse-too-long`, `refuse-no-data` pass. `oc-mcu-flash`: "the board did not answer (4 tries)" for all three boards: scribbler has no model of the N32 boards' boot stage. `klipper-ready` follows from it |
+| CR5 `ISPCommand` | **refusal and pins pass; flash blocked by an emulator gap** | `refuse-bad-hex` and `gpios-released` (no GPIO left exported; BOOT0 PB18 low, reset PB17 high) pass. `oc-mcu-flash`: "no answer from the bootloader": scribbler has no model of the GD32H737's ROM boot loader, nor of the SoC's BOOT0 and reset lines to it. Afterwards Klipper reports the mainboard shut down until the printer is restarted (on hardware the reset line restarts the chip) |
+| CR6 `soc_mcu.ko` | **pass** | all 8, vector 7 on a boot where the module was not loaded. Vector 6 is weak in the emulator: 0x12200FE0 reads 0 before the module is loaded too |
+| CR7 device tree | covered by the boot | serial ports, frame buffer, backlight, PWM, touch driver bound, Wi-Fi: as phase 2 |
+| CR8 `cmd_pwm` | **pass** | all 12 (`pwm-v5` to `pwm-v13`, `pwm-reconfig`, `pwm-usage`, `pwm-kalico`), the hold levels read from the PWM block's registers |
+| CR8 `cmd_jpeg_display` | **fail: one cause** | `jpeg-missing` and `jpeg-broken` pass; `jpeg-speed` 54 ms a frame (emulated, information only). `jpeg-test`, `jpeg-stage0`, `jpeg-j3`, `jpeg-j4`, `jpeg-j5` fail on the hash. Read back and compared with the decoded pictures: every pixel's blue, green and red bytes and its place are right (0 pixels differ in each of our four pictures; OpenCreator's `stage-0.jpg` was not compared pixel by pixel); the fourth byte is 0x00 where the specification says 0xFF. OCFS's kernel reports the frame buffer as `rgba 8/16,8/8,8/0,0/0` (no alpha field). With 0xFF there, the hashes would be the expected ones |
+
+**To run again when scribbler models them:** CR4 `oc-mcu-flash` and `klipper-ready` (the N32
+boot stage's upload); CR5 `oc-mcu-flash` and `klipper-ready` (the GD32H737 ROM boot loader,
+BOOT0 and reset from the SoC's port B); CR5 `gpios-released` and CR6 `v5-pins`, `v6-clock-bit`
+(they pass now, and become stronger with the X2600's GPIO registers and 0x12200FE0 modelled);
+CR1 `model-prompt` on the real screen (`OCFS_TEST_SCREEN=1`, needs the touch emulation).
