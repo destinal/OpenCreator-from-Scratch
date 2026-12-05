@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# OCFS: `git` as OpenCreator's install steps see it during the first boot's install from the
+# seed (install.sh puts this folder first in their PATH). The seed's opencreator-fs.git is
+# the modding group's pinned commit WITHOUT the objects of its prebuilt files (kernel
+# modules for FlashForge's kernels, the group's own chip firmware builds, test byte code:
+# docs/provenance-audit.md), which OCFS neither ships nor uses. A plain clone of such a
+# repository fails, so a clone FROM THE SEED is made as a partial clone with those paths
+# left out of the work tree (git's sparse checkout). The checkout is still at the group's
+# commit, clean, and updates from GitHub as before. Everything else goes to the real git.
+REAL=/usr/bin/git
+PAT=/usr/share/ocfs/seed/stack/opencreator-fs.sparse
+url= dest= branch= ours= prev=
+if [ "$1" = clone ]; then
+    ours=1
+    for a; do
+        case $prev in
+        --branch) branch=$a; prev=; continue ;;
+        --depth) prev=; continue ;;
+        esac
+        case $a in
+        clone|--single-branch) ;;
+        --depth|--branch) prev=$a ;;
+        -*) ours= ;;                        # an option this does not know: the real git
+        *) if [ -z "$url" ]; then url=$a; else dest=$a; fi ;;
+        esac
+    done
+    case $url in
+    file://*/opencreator-fs.git) ;;
+    *) ours= ;;
+    esac
+    [ -n "$dest" ] && [ -f "$PAT" ] || ours=
+fi
+if [ -n "$ours" ]; then
+    "$REAL" clone --depth 1 --single-branch ${branch:+--branch "$branch"} \
+        --filter=blob:none --no-checkout "$url" "$dest" || exit $?
+    "$REAL" -C "$dest" sparse-checkout init --no-cone || exit $?
+    cp "$PAT" "$dest/.git/info/sparse-checkout" || exit 1
+    exec "$REAL" -C "$dest" checkout -q "$("$REAL" -C "$dest" symbolic-ref --short HEAD)"
+fi
+exec "$REAL" "$@"

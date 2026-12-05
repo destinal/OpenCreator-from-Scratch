@@ -44,7 +44,7 @@ boards; the GD32's is the chip maker's ROM), Moonraker, Fluidd, Mainsail and Ent
 | `.../seed/mcu/*.hex`, `VERSION`, `SHA256SUMS` | Kalico for the four chips | built here from `kalico-c5-mcu` (commit `d949eb53`) with Arm's GNU toolchain 13.2.Rel1 (prebuilt; its newlib and libgcc are linked in) | GPL-3.0-only (Kalico); newlib BSD-style, libgcc GPL-3.0 with the run-time exception |
 | `.../seed/stack/kalico.git` | Klippy, the host side: a git repository of one commit | the modding group's Kalico fork at the pinned commit (`kalico-c5`), as it is | GPL-3.0-only |
 | `.../seed/stack/opencreator-fs.git` | OpenCreator's own file tree: a git repository of one commit | `opencreator-fs` at the pinned commit, as it is (section 4) | MIT (its `LICENSE`); section 4 for what is inside |
-| `.../seed/stack/python-hf-c5-release.zip`, `python-hf-chelper-tree` | Python 3.13 with its libraries, and Kalico's C helper | built here by the modding group's `build-python-13` at the pinned commit, from the sources its `sources.txt` pins (Python, zlib, libffi, OpenSSL, SQLite, bzip2, xz, libsodium, libjpeg, greenlet, cffi, numpy, ...) | PSF-2.0 and each library's own. **OPEN (d):** whether the zip carries copies of the toolchain's run-time libraries (then OPEN (b) applies to them too) was not checked file by file |
+| `.../seed/stack/python-hf-c5-release.zip`, `python-hf-chelper-tree` | Python 3.13 with its libraries, and Kalico's C helper | built here by the modding group's `build-python-13` at the pinned commit, from the sources its `sources.txt` pins (Python, zlib, libffi, OpenSSL, SQLite, bzip2, xz, libsodium, libjpeg, greenlet, cffi, numpy, ...) | PSF-2.0 and each library's own. **(d), checked:** the archive inside the zip carries `libgcc_s.so.1`, `libstdc++.so.6` and `libatomic.so.1` from Ingenic's toolchain (and the compiler-side `libc.so`, `libm.so`, ... link files of its small C build environment): OPEN (b) applies to them too |
 | `.../seed/stack/grumpyscreen/`, `ustreamer/` | the screen program and the camera streamer | built here from the modding group's forks at the pinned commits (GrumpyScreen with its LVGL and other submodules; ustreamer with libevent 2.1.12 and libjpeg 9f, fetched and checked by its own script) | GPL-3.0-only (both); LVGL MIT; libevent BSD; libjpeg IJG |
 | `.../seed/installer/` | OpenCreator's installer steps (shell scripts), its logo picture, two wheels | `touchscreen-installer`'s `payload-template` at the pinned commit, *without* its camera firmware and updater, its chip firmware, FlashForge's boot picture and the tunnel mode (`build.sh` removes them: they are FlashForge's or not used); the wheels (Pillow, streaming-form-data) built here from PyPI sources | LGPL-3.0-only (the installer, `LICENSE.md` shipped beside it); HPND (Pillow), MIT (streaming-form-data) |
 | `.../seed/usershare/nginx/`, `.../seed/userdata/nginx/` | two nginx configuration files | OCFS's own | MIT (OCFS) |
@@ -121,6 +121,34 @@ taken, is the "OC / OpenCreator" mark.
 `common/import-stock-calibration.sh` reads a printer's own FlashForge calibration files where
 they exist on that printer. It ships no FlashForge data.
 
+**Compared (2026-12-05, dirty room):** the 32 installer files the package carries: none holds
+FlashForge text (`recover-app-startup.sh` and `import-stock-calibration.sh` included;
+`logo.jpeg` is OpenCreator's own mark). GrumpyScreen's additions over its upstream: none
+(its fonts and icons name their public sources); ustreamer's Creator 5 additions: none (the
+headers are the public ones of Ingenic's kernel). Not comparable, and stated: two changed
+icons and the compiled picture tables in GrumpyScreen; the login the group's
+`enable-root.sh` step sets up on the printer (not examined here; a release must tell the
+user that the installed system has OpenCreator's default login).
+
+The same installer repository holds FlashForge material that the package must never
+carry: `common/stock-logo.jpeg`, `camera-firmware/` (`V4L2_FWUpdate_mips`, `x1226.bin`),
+`common/flash-mcu-firmware.sh` with its installer steps (it works on FlashForge's update
+files), `stock-2.0/` (boot pictures, a start script). `build.sh` leaves all of them out,
+they are absent from the image's file list (checked for the build of 2026-12-05), first
+boot never runs the chip-firmware or camera steps, and `rootfs/post-build.sh` now stops the
+build if a file of one of those names is anywhere in the root file system.
+
+### The comparison for OPEN (h) and (i) (2026-12-05)
+
+A dirty-room reviewer compared the configuration files and the Creator 5 modules named
+above with the original firmware's shipped files, counting only lines that are in no
+upstream Klipper or Kalico. **The comparison is done; its result is withheld here until
+upstream has been told.** No FlashForge *binary* is in the package.
+
+**Decided (2026-12-05):** the package stops carrying the seed's two repositories (plan
+Q55): the printer fetches the pinned commits from their upstream at first boot, as it
+fetches Entware. No package is published before that.
+
 ## 6. Fetched by the printer, not shipped
 
 Moonraker (git, `master`), Fluidd and Mainsail (their newest releases), the timelapse plug-in,
@@ -168,18 +196,17 @@ installer's scripts as source) and many permissive ones. For a public binary rel
 
 | | Point | What clears it |
 |---|---|---|
-| a | No licence manifest or licence texts for the Buildroot packages; the README's claim that they are shipped is not yet true | `make legal-info` in `build.sh`; ship its output |
+| a | No licence manifest or licence texts for the Buildroot packages | **In work:** `build.sh` runs `make legal-info` and puts the texts (with those of the parts built outside Buildroot) into `out/legal-info` and the image's `/usr/share/licenses`; to be checked in the next build |
 | b | glibc and the GCC run-time libraries are Ingenic's prebuilt binaries: not built from source, corresponding source not located | Ingenic's toolchain sources pinned, or a toolchain built from source |
-| c | The Wi-Fi chip's firmware is a byte array inside the GPL-labelled driver; no source exists | accept as every distributor of this driver does, and say so; or ship without Wi-Fi (not an option for this printer) |
-| d | python-hf's zip not checked file by file for toolchain libraries | a listing check |
+| c | The Wi-Fi chip's firmware is a byte array inside the GPL-labelled driver; no source exists | **Stated** (README, exceptions): accepted as every distributor of this driver does. A cleaner-labelled route would be mainline's `rtw88` with the firmware file from linux-firmware: another driver, to be tried on hardware |
+| d | (closed into b) python-hf's archive carries three of the toolchain's run-time libraries | as (b) |
 | e | Seven Ingenic files in the SPL without a licence header | accept the tree's licence as covering them, and say so; or ask Ingenic |
 | f | Ingenic's SDK tarball: no overall licence checked, fetched with a published login, not mirrored | mirror the GPL parts used with the release (j) |
-| g | 12 prebuilt kernel modules and 4 chip firmware files of the modding group inside the seed's `opencreator-fs.git` (GPL binaries not built here; unused on OCFS) | accept and name their sources; or strip them from the seed (then the tree differs from OpenCreator's commit and its updater would see changed files: needs a test) |
-| h | OpenCreator's Klipper configuration: facts from the stock printer for certain; copied passages cannot be excluded from the repository alone | the group's statement, or a dirty-room comparison |
-| i | The same for the Creator 5 modules in the group's Kalico fork | as (h) |
-| j | How the GPL sources are offered with a release | the owner: source archive beside the release (recommended) or a written offer |
+| g | 12 prebuilt kernel modules and 4 chip firmware files of the modding group inside the seed's `opencreator-fs.git` (GPL binaries not built here; unused on OCFS) | **In work (plan Q54):** from the next build the seed is the group's commit without those files' objects and first boot leaves them out of the work tree. Built; tried on the build machine; the install and the updater still to be seen in the emulator. Until that build has run, the statement above stands |
+| h | **Comparison done; result withheld until upstream has been told** | decided: the package no longer carries the repository (plan Q55) |
+| i | **Comparison done; result withheld until upstream has been told** (the chip-side C could not be compared: no published source to compare with) | as (h) |
+| j | How the GPL sources are offered with a release | **Decided:** a written offer, three years, with `sources.lock` and `build.sh` (docs/release.md has the text; it is in the image's licence folder). The maintainer keeps the source copies for each release |
 
-Nothing was found in the package that is a FlashForge binary, script, picture or data file.
-The points above are about third parties' prebuilt or unlabelled material (Ingenic, Realtek,
-the modding group) and about paperwork a release needs, with (h) and (i) the two that touch
-FlashForge at all.
+No FlashForge *binary* or picture was found in the package. For (h) and (i) see section 5. The other
+points are about third parties' prebuilt or unlabelled material (Ingenic, Realtek, the
+modding group) and about paperwork a release needs.

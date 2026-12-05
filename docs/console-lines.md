@@ -13,8 +13,12 @@ Each line starts at the beginning of a console line with the prefix shown. `<...
 | One chip flashed | `ocfs chips: <chip>: flashed` |
 | All four chips hold OCFS's Kalico | `ocfs chips: all chips are on OCFS's Kalico <8 hex>` |
 | Some chips could not be flashed (tried again at every power-on) | `ocfs chips: NOT flashed: <chip> ...` followed by what to do |
-| The model question is on the touchscreen | `ocfs first boot: the printer's model is not known: it is asked on the touchscreen` |
-| The model was chosen | `ocfs first boot: model Creator5 chosen on the touchscreen` or `ocfs first boot: model Creator5Pro chosen on the touchscreen` |
+| The model question starts | `ocfs first boot: the printer's model is not known: it is asked on the touchscreen` |
+| A model is offered on the screen (the question program's own line, no other prefix) | `ocfs-ask-model: offering Creator5Pro` or `ocfs-ask-model: offering Creator5` |
+| A touch chose the model on offer; the confirmation page is shown | `ocfs-ask-model: confirm Creator5Pro` or `ocfs-ask-model: confirm Creator5` |
+| A second touch confirmed | `ocfs-ask-model: chosen Creator5Pro` or `ocfs-ask-model: chosen Creator5` |
+| The question program has no touch device yet | `ocfs-ask-model: no touch device yet; waiting` |
+| The model is kept | `ocfs first boot: model Creator5 chosen on the touchscreen` or `ocfs first boot: model Creator5Pro chosen on the touchscreen` |
 | The install from the seed starts | `ocfs first boot: installing OpenCreator from the seed (a few minutes; no network needed)` |
 | The install is done | `ocfs install: done; Moonraker, the web interface and Entware follow once the printer has a network` |
 | First boot is done | `ocfs first boot: done` |
@@ -31,7 +35,10 @@ a printer whose usershare names the model there is no question. A chip that is a
 OCFS's Kalico is not flashed and has no line; "all chips are on" is then not printed either:
 wait for "Klipper connected".
 
-The model question: an 800 by 480 landscape picture; a touch in the left half chooses the
-Creator 5, in the right half the Creator 5 Pro; touches in the top 140 rows (the title) are
-ignored; a second touch anywhere within the time shown confirms, otherwise the question
-comes back. The program takes the touch device's coordinates scaled to that picture.
+The model question needs no coordinates (clean room CR1, amendment A1). The two models are
+offered in turn, the Creator 5 Pro first, 8 seconds each, without end. A touch anywhere
+(press and release) while a model is on offer chooses it and shows the confirmation page; a
+second touch within 10 seconds confirms, no touch returns to the offers, starting again
+with the Pro. A recipe waits for the `offering` line of the model it wants, taps anywhere,
+waits for `confirm` with that model, taps again, and checks the `chosen on the touchscreen`
+line.

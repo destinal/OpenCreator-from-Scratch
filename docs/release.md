@@ -26,12 +26,39 @@ the cloner does not expect is not added to it until the cloner has been seen to 
 | **SHA-256** | a `SHA256SUMS` file beside the packages, and the sums in the release notes. scribbler should check the sum of what it downloads against a value it carries or fetches from the same release |
 | **Reproducible bytes** | **Partly.** `pack.py` is deterministic: the same inputs give the same package byte for byte. The inputs are not all reproducible yet: the kernel is (fixed build user, host and date); the SPL carries its build date; Buildroot's reproducible mode is not switched on; the Python package and the seed's git repositories carry dates. So two builds of the same commit give different packages. To do before claiming it: `SOURCE_DATE_EPOCH` from the tagged commit through every stage, `BR2_REPRODUCIBLE=y`, a fixed date for the SPL, fixed dates in the seed archives; then two builds on two machines compared |
 | **What the release was built from** | the tag, `sources.lock` at that tag, and `out/sources.seen` (the checksums the build saw) attached to the release |
-| **Sources for the GPL parts** | see docs/provenance-audit.md, section 7: recommended is a source archive beside the release; the owner decides (OPEN j there) |
+| **Sources for the GPL parts** | a written offer, three years (below); the source copies kept for each release |
 | **Licence texts** | not collected yet (`make legal-info`; OPEN a there). Needed before a release |
 | **Open provenance points** | ten, listed in docs/provenance-audit.md section 8; (a), (b), (g) and (j) should be settled or stated in the notes before a release; none is a FlashForge file in the package |
 | **Known faults stated** | the model question (plan Q52) and whatever else is open on the day, in the notes |
 | **Size** | full package 84.6 MB (root file system 79.0 MB zstd squashfs, kernel 5.6 MB, boot image 0.2 MB); it unpacks to an image scribbler makes sparse. GitHub's limit for a release file is 2 GB |
 | **Tested before tagging** | the emulator run from an empty eMMC to a finished print with exactly the package to be released (not an earlier build), on both models, and the line "seen with package sha256 ..." in the notes |
+
+## The written offer of source
+
+Decided (2026-12-05): a release carries a written offer, valid three years, beside
+`sources.lock` and `build.sh` (which say exactly what was built and how). The text, which goes
+into the release notes and into the image at `/usr/share/licenses/SOURCE-OFFER.txt`:
+
+> This package contains software under the GNU General Public License versions 2 and 3, the
+> GNU Lesser General Public License and other free software licences; the licence texts are
+> in /usr/share/licenses of the image and in the legal-info archive of this release.
+>
+> For at least three years from the date of this release, the OCFS project will give anyone
+> who asks the complete corresponding source code of every such program in this package, as
+> used to build it: the source archives and repositories named in sources.lock at this
+> release's tag (with their checksums), the patches and configuration in the OCFS repository
+> at that tag, and the build script build.sh, on a common medium or by download, for no more
+> than the cost of making the copy. Ask by opening an issue at
+> https://github.com/destinal/OpenCreator-from-Scratch or through the contact named there.
+>
+> The same sources can be fetched by anyone with `./build.sh fetch`, which checks each
+> against sources.lock.
+
+To be able to honour it, the project keeps, for every release, a copy of every source the
+release was built from (the files `build.sh fetch` downloaded, Buildroot's download folder,
+and bundles of the pinned git commits), with a list of them and their checksums. The copies
+are kept privately by the maintainer, not in this repository; `out/sources.seen` of the
+release build is the list's public half.
 
 ## Who builds it: CI or here
 

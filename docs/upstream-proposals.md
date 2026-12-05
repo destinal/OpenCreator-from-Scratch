@@ -64,6 +64,17 @@ printer.
     kernels of c5-kernel-test too) GrumpyScreen takes no touches. Proposal: take the name
     with `match($0, /event[0-9]+/)`. OCFS works around it with a link (plan Q49).
 
+13. **Prebuilt files in the `opencreator-fs` tree.** The tree carries twelve compiled kernel
+    modules (`startup/usb-modules/*.ko`), the four chip firmware builds
+    (`mcu-firmware/*.hex`) and some test byte code (`tests/__pycache__`). Anyone who
+    redistributes the tree (an image with OpenCreator installed, as OCFS) redistributes
+    GPL binaries with it and has to carry or offer their sources; and a build that makes
+    its own modules and chip firmware has no use for them. Proposal: publish them as
+    release assets (the updater fetches the ones a printer needs, checked against the
+    `SHA256SUMS` that stay in the tree) and drop `__pycache__` from the repository. OCFS
+    meanwhile seeds the tree at the group's commit without those files' objects
+    (a partial clone; plan Q54).
+
 ## For scribbler and nocry (plan Q15, Q16)
 
 Not OpenCreator's: scribbler taking an OCFS `.ingenic` directly, and nocry reading X2600

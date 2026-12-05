@@ -24,23 +24,29 @@ What has been seen working, and where (details and the checks' own words in
 | An update onto a printer that keeps its user data; a chip whose flash broke off flashed again at the next power-on | the same emulator |
 | The SPL starting the board, DDR, clocks, the panel, real touch, real Wi-Fi, the real chips' boot stages | **nowhere yet**: an emulator starts the kernel itself and models the chips. These wait for a real printer ([docs/test-plan.md](docs/test-plan.md), "The real-hardware last mile"; open questions in [docs/plan.md](docs/plan.md)) |
 
-Known faults, being fixed: the model question at first boot can choose the wrong model
-(docs/plan.md Q52), and until the build after 2026-12-05 the touchscreen program took no
-touches (Q49).
-
 ## Goals
 
-- **Everything built from source.** Every program, library, kernel and boot stage on the
-  system is built from its primary source by one build script, with pinned versions and
-  SHA-256 checksums. The one exception is Entware. OCFS uses it exactly as OpenCreator
-  does: the same packages, fetched from Entware and set up the same way. Its packages are
-  simply not rebuilt here.
-- **Nothing of FlashForge's in the image.** The eMMC image (the `.ingenic` package and
-  everything first boot makes from it) contains no FlashForge binaries, scripts or data.
-  Where something exists only as a FlashForge binary and OpenCreator relies on it, it is
-  reimplemented clean-room. One team writes a behavioural specification and test vectors;
-  a separate implementer who never saw the original writes the replacement from that
-  specification alone.
+- **Everything built from source,** by one build script, with pinned versions and SHA-256
+  checksums: every program, the kernel, the boot stage, the controller chips' firmware.
+  The exceptions, stated plainly (details in
+  [docs/provenance-audit.md](docs/provenance-audit.md)):
+  - **Entware.** OCFS uses it exactly as OpenCreator does: the same packages, fetched from
+    Entware by the printer and set up the same way. It is not in the package and not
+    rebuilt here. Moonraker, Fluidd and Mainsail are likewise fetched by the printer.
+  - **The C library and the compiler's run-time libraries** (glibc, libgcc, libstdc++ and
+    the like) are the binaries of Ingenic's toolchain release, with which everything else
+    is compiled. (The chips' firmware likewise links the C library of Arm's toolchain.)
+  - **The Wi-Fi chip's firmware** is part of the driver's source as a table of bytes, as in
+    every distribution of Realtek's driver; the driver is built here, the firmware inside
+    it has no source.
+- **Nothing of FlashForge's in the image.** The goal: the eMMC image (the `.ingenic` package
+  and everything first boot makes from it) contains no FlashForge binaries, scripts or data.
+  **Not yet reached:** an audit on 2026-12-05 compared the installed third-party stack,
+  which the package has carried as its seed, with the original firmware
+  ([docs/provenance-audit.md](docs/provenance-audit.md), section 5; the result is withheld
+  until upstream has been told). No FlashForge binary is in the package. From the next
+  build the package no longer carries that stack: the printer fetches it from its upstream
+  at first boot, as it fetches Entware. No package is published before that.
 
   What this does **not** cover is inside the printer's four controller chips, not on the
   eMMC. Three of them (the tool head's, the heater's and the probe's boards) start through

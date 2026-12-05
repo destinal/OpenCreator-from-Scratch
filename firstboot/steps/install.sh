@@ -68,7 +68,9 @@ unset OC_DEMO_ROOT
 oc_step python env OC_PYTHON_HF_URL="file://$STACK/python-hf-c5-release.zip" /bin/sh "$I/soc/install-python.sh"
 
 # ---- OpenCreator's files (LoopScript, its checkout for the updater)
-if oc_step loopscript env OC_FS_REPO="file://$STACK/opencreator-fs.git" /bin/sh "$I/common/install-loopscript.sh"; then
+# (git through shims-install/git: the seed's opencreator-fs.git has no objects for the
+# group's prebuilt files, and a clone from it leaves them out of the work tree)
+if oc_step loopscript env PATH="$STEPS/shims-install:$PATH" OC_FS_REPO="file://$STACK/opencreator-fs.git" /bin/sh "$I/common/install-loopscript.sh"; then
     # the checkout is the one OpenCreator's updater and Moonraker pull from GitHub later
     git -C "$OC/opencreator-fs" remote set-url origin "$FS_URL" || failed="$failed loopscript-origin"
 fi
@@ -84,7 +86,7 @@ have=$(cat "$STACK/python-hf-chelper-tree" 2>/dev/null)
 [ -f "$PYHF/chelper/c_helper.so" ] || have=
 fresh_cfg=; [ -e "$OC/klipper/config/printer.cfg" ] || fresh_cfg=1
 if [ -n "$want" ] && [ "$want" = "$have" ]; then
-    if oc_step kalico env OC_KALICO_REPO="file://$STACK/kalico.git" OC_KALICO_BRANCH=something \
+    if oc_step kalico env PATH="$STEPS/shims-install:$PATH" OC_KALICO_REPO="file://$STACK/kalico.git" OC_KALICO_BRANCH=something \
         OC_FS_REPO="file://$STACK/opencreator-fs.git" \
         ENTWARE_GCC="$STEPS/prebuilt-gcc" OCFS_PREBUILT_CHELPER="$PYHF/chelper/c_helper.so" \
         /bin/sh "$I/soc/install-stack.sh"; then

@@ -309,6 +309,48 @@ stage_rootfs() {
     brmake ocfs_creator5_defconfig >/dev/null
     # the clean-room parts are local sources that change: always taken afresh
     brmake ocfs-cleanroom-dirclean >/dev/null
+    # licence texts (docs/provenance-audit.md, a): Buildroot's own collection for its
+    # packages, and the texts of what is built outside it; post-build.sh puts both into
+    # the image at /usr/share/licenses, and out/legal-info goes with a release
+    rm -rf "$OUT/legal-info"; mkdir -p "$OUT/legal-info/other"
+    if brmake legal-info > "$WORK/legal-info.log" 2>&1; then
+        cp "$BR_OUT/legal-info/manifest.csv" "$OUT/legal-info/buildroot-manifest.csv"
+        cp -R "$BR_OUT/legal-info/licenses" "$OUT/legal-info/buildroot"
+    else
+        say "rootfs: WARNING: Buildroot's legal-info failed ($WORK/legal-info.log): no licence texts for its packages"
+    fi
+    for l in "OCFS:$TOP/LICENSE" "linux-ingenic-x2600:$KSRC/COPYING" \
+        "u-boot-ingenic-x2600-spl:$WORK/uboot/$SDK5/u-boot/COPYING" \
+        "kalico:$DL/kalico-c5/COPYING" "opencreator-fs:$DL/opencreator-fs/LICENSE" \
+        "opencreator-installer:$DL/opencreator-installer/LICENSE.md" \
+        "grumpyscreen:$DL/grumpyscreen/LICENSE" "ustreamer:$DL/ustreamer-c5/LICENSE" \
+        "rtl8821cu:$DL/rtl8821cu/LICENSE" "build-python-13:$DL/build-python-13/LICENSE"; do
+        [ -f "${l#*:}" ] && cp "${l#*:}" "$OUT/legal-info/other/${l%%:*}.txt"
+    done
+    cat > "$OUT/legal-info/SOURCE-OFFER.txt" <<'EOL'
+This package contains software under the GNU General Public License versions 2 and 3, the
+GNU Lesser General Public License and other free software licences; the licence texts are
+in /usr/share/licenses of the image and in the legal-info archive of this release.
+
+For at least three years from the date of this release, the OCFS project will give anyone
+who asks the complete corresponding source code of every such program in this package, as
+used to build it: the source archives and repositories named in sources.lock at this
+release's tag (with their checksums), the patches and configuration in the OCFS repository
+at that tag, and the build script build.sh, on a common medium or by download, for no more
+than the cost of making the copy. Ask by opening an issue at
+https://github.com/destinal/OpenCreator-from-Scratch or through the contact named there.
+
+The same sources can be fetched by anyone with `./build.sh fetch`, which checks each
+against sources.lock.
+EOL
+    cat > "$OUT/legal-info/README.txt" <<'EOL'
+Licence texts for what this image holds. buildroot/ and buildroot-manifest.csv: the packages
+Buildroot built (name, version, licence, source). other/: what OCFS builds outside Buildroot
+or carries as source. The C library and the compiler's run-time libraries come from Ingenic's
+toolchain release r6.0.0 (glibc: LGPL-2.1-or-later; GCC's libraries: GPL-3.0-or-later with
+the GCC Runtime Library Exception). Python and its libraries carry their licences inside
+python-hf. Where each file comes from: docs/provenance-audit.md in the OCFS repository.
+EOL
     say "rootfs: Buildroot $BR_VER (nice, -j$JOBS per package; the first build takes an hour or more)"
     brmake
     img=$BR_OUT/images/rootfs.squashfs
@@ -407,17 +449,42 @@ python_zip() {
 }
 # A pinned checkout as a small repository to clone from on the printer: one commit, on the
 # branch OpenCreator's installer asks for, so its own steps clone it as they would GitHub.
-seed_repo() {  # NAME BRANCH DEST
+#
+# With SPARSE (a file of git sparse-checkout patterns) and UPSTREAM (the repository's public
+# URL): the same commit, but without the objects of the files the patterns leave out. The
+# seed is then a partial repository whose missing objects are upstream's to give
+# (firstboot/steps/shims-install/git clones from it; docs/provenance-audit.md, g).
+seed_repo() {  # NAME BRANCH DEST [SPARSE UPSTREAM]
     fetch_one "$1"
     ver=$(lock_get "$1" 3)
     git -C "$DL/$1" branch -q -f ocfs-pin "$ver"
     rm -rf "$3"; git init -q --bare "$3"
-    git -C "$3" fetch -q --depth 1 "file://$DL/$1" "ocfs-pin:refs/heads/$2"
+    if [ -n "${4:-}" ]; then
+        oid=$(git -C "$DL/$1" hash-object -w "$4")
+        git -C "$3" -c protocol.file.allow=always fetch -q --depth 1 --filter="sparse:oid=$oid" \
+            --upload-pack "git -c uploadpack.allowFilter=true upload-pack" \
+            "file://$DL/$1" "ocfs-pin:refs/heads/$2"
+    else
+        git -C "$3" fetch -q --depth 1 "file://$DL/$1" "ocfs-pin:refs/heads/$2"
+    fi
     git -C "$3" symbolic-ref HEAD "refs/heads/$2"
     git -C "$3" gc -q --prune=now
     [ "$(git -C "$3" rev-parse HEAD)" = "$ver" ] || die "$1: the seed repository is not at $ver"
     # (FETCH_HEAD names the build machine's folder it was fetched from)
     rm -rf "$3/hooks" "$3/description" "$3/info/exclude" "$3/FETCH_HEAD"
+    if [ -n "${4:-}" ]; then
+        # the configuration named the build machine's folder as the giver of the missing
+        # objects: upstream is, and the seed may be cloned from with a filter
+        printf '[core]\n\trepositoryformatversion = 1\n\tfilemode = true\n\tbare = true\n[extensions]\n\tpartialClone = origin\n[remote "origin"]\n\turl = %s\n\tpromisor = true\n\tpartialclonefilter = blob:none\n[uploadpack]\n\tallowFilter = true\n\tallowAnySHA1InWant = true\n' "$5" > "$3/config"
+        # none of the left-out files' objects may be there
+        git -C "$3" ls-tree -r HEAD | while read -r _ _ b f; do
+            case $f in
+            *.ko|*.pyc|mcu-firmware/*.hex)
+                GIT_NO_LAZY_FETCH=1 git -C "$3" cat-file -e "$b" 2>/dev/null &&
+                    { echo "$f is in the seed repository"; exit 1; } ;;
+            esac
+        done || die "$1: the filtered seed still holds a prebuilt file"
+    fi
 }
 
 # Kalico's host tree and OpenCreator's files (LoopScript, the printer's configuration, the
@@ -426,7 +493,12 @@ seed_repo() {  # NAME BRANCH DEST
 stage_kalico() {
     S=$OUT/seed/stack; mkdir -p "$S"
     seed_repo kalico-c5 something "$S/kalico.git"
-    seed_repo opencreator-fs main "$S/opencreator-fs.git"
+    # OpenCreator's tree without its prebuilt files: kernel modules for FlashForge's kernels
+    # (OCFS's kernel has those drivers built in), the group's own chip firmware builds (OCFS
+    # flashes its own, stage `chips`), test byte code. The text files beside them stay.
+    printf '/*\n!*.ko\n!*.pyc\n!/mcu-firmware/*.hex\n' > "$S/opencreator-fs.sparse"
+    seed_repo opencreator-fs main "$S/opencreator-fs.git" "$S/opencreator-fs.sparse" \
+        "$(lock_get opencreator-fs 4)"
     say "kalico: $S/kalico.git ($(du -sk "$S/kalico.git" | cut -f1) KiB), $S/opencreator-fs.git ($(du -sk "$S/opencreator-fs.git" | cut -f1) KiB)"
 }
 

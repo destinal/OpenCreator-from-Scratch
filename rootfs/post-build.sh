@@ -113,4 +113,20 @@ for c in "${BUILD_DIR:?}"/busybox-*/.config; do
 done
 [ ! -e "$T/sbin/devmem" ] && [ ! -e "$T/bin/devmem" ] && [ ! -e "$T/usr/bin/devmem" ] &&
     [ ! -e "$T/usr/sbin/devmem" ] || die "a devmem program is installed"
+# Nothing of FlashForge's may be in the image. The modding group's installer repository
+# holds some (its camera firmware and updater, FlashForge's boot pictures, the step that
+# works on FlashForge's update files); build.sh leaves them out of the seed. This stops the
+# build if one of them, by name, is anywhere in the root file system all the same.
+bad=$(find "$T" \( -iname 'stock-logo*' -o -iname 'V4L2_FWUpdate*' -o -iname 'x1226*.bin' \
+    -o -iname '*flash-mcu-firmware*' -o -iname '*flash-camera-firmware*' -o -iname 'camera-firmware' \
+    -o -iname 'start.img' -o -iname 'end.img' -o -iname 'runFirmwareExe.sh' -o -iname 'stock-2.0' \
+    -o -iname 'VDS_V*.hex' \) 2>/dev/null | head -n 5)
+[ -z "$bad" ] || die "FlashForge material in the image: $bad"
+
+# licence texts (build.sh collects them into out/legal-info before the image is made)
+if [ -d "$OCFS_OUT/legal-info" ]; then
+    rm -rf "$T/usr/share/licenses"; mkdir -p "$T/usr/share/licenses"
+    cp -R "$OCFS_OUT/legal-info/." "$T/usr/share/licenses/"
+fi
+
 exit 0

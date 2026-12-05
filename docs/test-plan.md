@@ -441,3 +441,24 @@ disk replaced: the wish is with scribbler.)
 | Klipper | `ocfs chips: Klipper connected to the four chips (its state: ready); all report d949eb53` |
 | The screen | GrumpyScreen with "Waiting for Moonraker to start..." (there is no Moonraker before the network steps). **It took no touches** (plan Q49; found on another OCFS printer and worked around since; the work-around is not yet in a package that has run) |
 | During the install the screen | stays on the question's "THANK YOU" for the minutes of the install: nothing tells the user it is working (to do) |
+
+### From an empty eMMC with erased chips, 2026-12-05 (later)
+
+The same printer made again: an eMMC image of zeros with the full package of that afternoon
+(sha256 `8eca5fac929d...`) written by `pack.py apply`; **the four chips erased** (their flash
+files empty: no FlashForge firmware and no other anywhere in the printer); the emulated USB
+Ethernet adapter for the network. No speed-ups for the boot, fast heating for the print;
+host load 9 to 14.
+
+| Check | Seen |
+|---|---|
+| The chips from erased | `ocfs chips: to flash at this power-on (Kalico d949eb53): eBoard.hex heaterBoard.hex levelBoard.hex mainBoardGD.hex`; the three Nations boards (their boot stage answering with no application behind it) flashed at the first try; the mainboard, a dead chip with an empty flash, through BOOT0 into its ROM loader, flashed at the first try; `all chips are on OCFS's Kalico d949eb53` |
+| The model question without coordinates (CR1 A1) | `ocfs-ask-model: offering Creator5Pro`; a tap anywhere; `ocfs-ask-model: confirm Creator5Pro`; a tap; `ocfs-ask-model: chosen Creator5Pro`; `ocfs first boot: model Creator5Pro chosen on the touchscreen` |
+| The install from a seed without the modding group's prebuilt files (plan Q54) | all steps; `ocfs first boot: done` |
+| Licence texts in the image | `/usr/share/licenses` (Buildroot's manifest and texts for 28 packages, the other parts' texts) is in the root file system's file list |
+| The touch panel for the screen program (plan Q49) | `ocfs: the touch panel is /dev/input/event1; /dev/input/event2 links to it for the screen program` |
+| Klipper | `ocfs chips: Klipper connected to the four chips (its state: ready); all report d949eb53` |
+| The network steps over the adapter | "the network is up", Moonraker installed (about six minutes), `Klipper is starting again` (restarted over its socket, plan Q53) and ready again, the web interface, Entware |
+| Homing | `G28`: `homed_axes` xyz |
+| The screen at idle | GrumpyScreen's home page with OpenCreator's welcome prompt, as on a printer installed by OpenCreator's own installer. (Its text says the settings were imported from FlashForge's calibration: on an erased printer there was none to import, and the defaults are in force. To do: say so to the user) |
+| The test print (`tests/CR3-print/print.gcode`, fast heating) | complete; 1500 s on the host, with a bed mesh probed first (an erased printer has no saved one) and Entware installing beside it. Then `ocfs network steps: done: Moonraker, the web interface, the timelapse and Entware are installed` |
