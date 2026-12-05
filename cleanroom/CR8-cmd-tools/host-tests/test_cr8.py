@@ -599,6 +599,19 @@ class Jpeg(unittest.TestCase):
         for sub in (0, 2):  # J1 4:4:4 and J2 4:2:0: libjpeg's decoding
             self.draw(480, 800, sub)
 
+    def test_fourth_byte_ff_without_an_alpha_field(self):
+        """OCFS's kernel reports the frame buffer as rgba 8/16,8/8,8/0,0/0 (no alpha field);
+        the fourth byte of every pixel drawn is 0xFF all the same."""
+        for w, h, sub in ((480, 800, 2), (200, 100, 0)):
+            p = self.picture(w, h, sub)
+            want = self.expect(p)
+            r = self.show(p, geom="480x800,noalpha")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(self.fbdata() == want, "%dx%d" % (w, h))
+        got = self.fbdata()
+        self.assertEqual(set(got[3::4]), {0xFF})            # the full frame, then the small one
+        self.assertEqual(set(self.region(got, 140, 350, 340, 450)[3::4]), {0xFF})
+
     def test_j3_small_picture_centred(self):
         before, got, im = self.draw(200, 100, 2)
         self.assertTrue(self.region(got, 140, 350, 340, 450) == self.bgra(im, (0, 0, 200, 100)))

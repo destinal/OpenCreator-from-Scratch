@@ -70,3 +70,13 @@ program. I worked only from the material below.
   decoding of them laid over `cr8-test.jpg`.
 - Not copied from stock, as A2 lists them and calls them unimportant: the exit status 255,
   and what the six commands do after `disable`.
+
+## The fourth byte (2026-12-04, after the on-target run)
+
+- Main relayed the on-target result (public test names only): the pictures' blue, green and
+  red bytes and their placement were exact, the fourth byte of each pixel was 0x00, and
+  OCFS's kernel reports the frame buffer as `rgba 8/16,8/8,8/0,0/0` (no alpha field).
+- I read the specification again (`cleanroom/CR8-cmd-tools.md` at cde5ed0: "32 bpp B,G,R,A",
+  "alpha 0xFF", A2 item 2) and nothing else. `cmd_jpeg_display` now sets every bit of a
+  32-bit pixel that is not red, green or blue, with or without an alpha field; a host test
+  uses a stand-in frame buffer that reports none (`QUESTIONS.md` Q14).

@@ -12,8 +12,12 @@
  * as it was. Exit 0 when drawn; 1 for a missing, unreadable or non-JPEG file or a usage error;
  * 2 when the frame buffer cannot be used.
  *
+ * A 32-bit pixel's fourth byte is 0xFF whatever the frame buffer says of an alpha field (the
+ * specification: B,G,R,A with alpha 0xFF; OCFS's kernel reports no alpha field, length 0):
+ * every bit of the pixel that is not red, green or blue is set.
+ *
  * Environment (for tests): OCFS_FB (default /dev/fb0); OCFS_FB_GEOM=WxH when OCFS_FB is a
- * plain file (32 bpp B,G,R,A, no offset).
+ * plain file (32 bpp B,G,R,A, no offset), WxH,noalpha for one that reports no alpha field.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -130,6 +134,8 @@ int main(int argc, char **argv)
 		var.green = (struct fb_bitfield){8, 8, 0};
 		var.blue = (struct fb_bitfield){0, 8, 0};
 		var.transp = (struct fb_bitfield){24, 8, 0};
+		if (strstr(geom, "noalpha")) /* as OCFS's kernel reports it: rgba 8/16,8/8,8/0,0/0 */
+			var.transp = (struct fb_bitfield){0, 0, 0};
 		line_length = gw * 4;
 		maplen = (size_t)line_length * gh;
 	}
@@ -157,7 +163,10 @@ int main(int argc, char **argv)
 	}
 	int bgra = bpp == 4 && var.red.offset == 16 && var.green.offset == 8 && var.blue.offset == 0 &&
 		   var.red.length == 8 && var.green.length == 8 && var.blue.length == 8;
-	uint32_t alpha = chan(0xff, &var.transp);
+	/* 32 bpp: the rest of the pixel (the fourth byte) is 0xFF, with or without an alpha
+	 * field; 16 bpp: the alpha field, if there is one */
+	uint32_t alpha = bpp == 4 ? ~(chan(0xff, &var.red) | chan(0xff, &var.green) | chan(0xff, &var.blue))
+				  : chan(0xff, &var.transp);
 	for (unsigned y = 0; y < ch; y++) {
 		const unsigned char *src = rgb + stride * (y + sy) + (size_t)sx * 3;
 		uint8_t *dst = fb + origin + (size_t)y * line_length;
