@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The screen at power-on: frame buffer unblanked, the boot logo drawn (usershare's
+# /usr/prog/logo.jpeg, else the root file system's /etc/logo.jpeg) with cmd_jpeg_display
+# (CR8) where it is installed, then the backlight on.
+case "$1" in
+start|"")
+	echo 0 > /sys/class/graphics/fb0/blank 2>/dev/null
+	if command -v cmd_jpeg_display >/dev/null 2>&1; then
+		for logo in /usr/prog/logo.jpeg /etc/logo.jpeg; do
+			[ -f "$logo" ] && cmd_jpeg_display "$logo" && break
+		done
+	fi
+	echo 1 > /sys/class/backlight/backlight_gpio0/brightness 2>/dev/null
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

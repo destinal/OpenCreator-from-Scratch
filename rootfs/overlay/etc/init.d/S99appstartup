@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The last step of boot: usershare's start-up script /usr/prog/app_startup.sh (CR1), once,
+# with /bin/sh. It runs in the background so that a script that never ends cannot hold up
+# the console.
+case "$1" in
+start|"")
+	if [ -f /usr/prog/app_startup.sh ]; then
+		echo "ocfs: starting /usr/prog/app_startup.sh"
+		/bin/sh /usr/prog/app_startup.sh </dev/null &
+	fi
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

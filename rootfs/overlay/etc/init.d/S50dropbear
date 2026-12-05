@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# dropbear, the SSH server. Its host keys are made on the printer the first time it starts
+# (dropbear -R) and kept on userdata (/usr/data/ocfs/dropbear), so they survive reboots and
+# updates of the root file system. /etc/dropbear points at /run/dropbear, which points
+# there; without userdata they live in /run until the next boot.
+# OpenCreator restarts it with "restart" (06-sftp.sh).
+
+PIDFILE=/var/run/dropbear.pid
+KEYS=/usr/data/ocfs/dropbear
+
+test -r /etc/default/dropbear && . /etc/default/dropbear
+
+keys() {
+	[ -e /run/dropbear ] && return
+	if grep -q ' /usr/data ' /proc/mounts && mkdir -p "$KEYS" 2>/dev/null; then
+		chmod 700 "$KEYS"
+		ln -s "$KEYS" /run/dropbear
+	else
+		mkdir -p /run/dropbear
+	fi
+}
+
+start() {
+	keys
+	printf "Starting dropbear sshd: "
+	umask 077
+	start-stop-daemon -S -q -p "$PIDFILE" --exec /usr/sbin/dropbear -- $DROPBEAR_ARGS -R
+	[ $? = 0 ] && echo "OK" || echo "FAIL"
+}
+
+stop() {
+	printf "Stopping dropbear sshd: "
+	start-stop-daemon -K -q -p "$PIDFILE"
+	[ $? = 0 ] && echo "OK" || echo "FAIL"
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+restart|reload) stop; sleep 1; start ;;
+*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
+exit 0

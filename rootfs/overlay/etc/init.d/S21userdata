@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# userdata on /usr/data (OpenCreator's early hook may have mounted it already). Formatted
+# here on first boot.
+case "$1" in
+start|"")
+	/usr/sbin/mount_mmc_ext4.sh userdata /usr/data/
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Buildroot post-build script for OCFS's root file system. $1 is the target folder.
+# build.sh exports OCFS_OUT (its out/ folder) and OCFS_VERSION.
+set -eu
+T=${1:?usage: post-build.sh TARGET_DIR}
+[ -d "$T/etc" ] || { echo "ocfs post-build: $T is not a target folder" >&2; exit 1; }
+die() { echo "ocfs post-build: $*" >&2; exit 1; }
+
+# mount points: usershare, userdata, Entware (bound from /usr/data/bin/opt)
+mkdir -p "$T/usr/prog" "$T/usr/data" "$T/opt"
+
+# the root is read-only: dhcpcd's lease folder goes to /tmp with the rest of /var's
+# changing state (Buildroot's skeleton links /var/log, /var/tmp, ... the same way)
+[ -e "$T/var/db" ] || ln -s ../tmp "$T/var/db"
+
+# what this system is
+ver=${OCFS_VERSION:-0.0.0-dev}
+cat > "$T/usr/lib/os-release" <<EOF
+NAME="OpenCreator from Scratch"
+ID=ocfs
+VERSION="$ver"
+VERSION_ID=$ver
+PRETTY_NAME="OpenCreator from Scratch $ver"
+HOME_URL="https://github.com/destinal/OpenCreator-from-Scratch"
+EOF
+ln -snf ../usr/lib/os-release "$T/etc/os-release"
+echo "$ver" > "$T/etc/ocfs-version"
+
+# the kernel modules OpenCreator loads from /usr/prog/modules (built by build.sh modules),
+# seeded for first boot to put on usershare
+if [ -n "${OCFS_OUT:-}" ] && ls "$OCFS_OUT"/modules/*.ko >/dev/null 2>&1; then
+    mkdir -p "$T/usr/share/ocfs/seed/usershare/modules"
+    cp "$OCFS_OUT"/modules/*.ko "$T/usr/share/ocfs/seed/usershare/modules/"
+fi
+
+# the on-target tests (docs/test-plan.md): the top-level tests/ and each clean-room part's
+# tests/, run on the printer with ocfs-run-tests
+SRC=${BR2_EXTERNAL_OCFS_PATH:?}/..
+TESTS=$T/usr/share/ocfs/tests
+rm -rf "$TESTS"
+if [ -d "$SRC/tests" ]; then
+    mkdir -p "$TESTS"; cp -R "$SRC/tests/." "$TESTS/"
+fi
+for d in "$SRC"/cleanroom/*/tests; do
+    [ -d "$d" ] || continue
+    p=$(basename "$(dirname "$d")")
+    mkdir -p "$TESTS/$p"; cp -R "$d/." "$TESTS/$p/"
+done
+
+# checks: no FlashForge module folder, no devmem
+[ ! -e "$T/module_driver" ] || die "/module_driver must not exist"
+for c in "${BUILD_DIR:?}"/busybox-*/.config; do
+    ! grep -q '^CONFIG_DEVMEM=y' "$c" || die "BusyBox has devmem ($c)"
+done
+[ ! -e "$T/sbin/devmem" ] && [ ! -e "$T/bin/devmem" ] && [ ! -e "$T/usr/bin/devmem" ] &&
+    [ ! -e "$T/usr/sbin/devmem" ] || die "a devmem program is installed"
+exit 0

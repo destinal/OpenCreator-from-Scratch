@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# First boot: when usershare has no start-up script yet (a new or erased eMMC, or usershare
+# just formatted), OCFS's first-boot program sets the printer up from the seed in the root
+# file system (/usr/share/ocfs/). It is written in a later phase; until then this says so.
+FIRSTBOOT=/usr/share/ocfs/firstboot/firstboot.sh
+case "$1" in
+start|"")
+	[ -f /usr/prog/app_startup.sh ] && exit 0
+	if [ -f "$FIRSTBOOT" ]; then
+		/bin/sh "$FIRSTBOOT"
+	else
+		echo "ocfs: first boot: /usr/prog has no app_startup.sh and this root file system has no first-boot program yet"
+	fi
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

@@ -1,0 +1,9 @@
+config BR2_PACKAGE_OCFS_CLEANROOM
+	bool "ocfs-cleanroom"
+	select BR2_PACKAGE_JPEG
+	help
+	  OCFS's clean-room parts (cleanroom/CR*/ of the OCFS tree) that
+	  have a Makefile: built with the target's CC, CFLAGS and
+	  LDFLAGS and installed into the root file system. See
+	  rootfs/README.md for the install contract. Kernel modules
+	  (a Kbuild file: CR6) are built by build.sh's modules stage.

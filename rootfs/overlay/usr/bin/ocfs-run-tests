@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# ocfs-run-tests [--destructive] [PART ...]
+#
+# Runs the on-target tests in /usr/share/ocfs/tests (docs/test-plan.md): every folder there
+# with a run.sh (CR1-startup, CR8-cmd-tools, ...), or only the parts named. Each run.sh runs
+# with /bin/sh from its own folder, OCFS_TESTS set to that folder, and exits 0 when its
+# tests pass. A folder with a file DESTRUCTIVE (its tests change the system: mounts,
+# usershare, a reboot) is skipped unless --destructive is given: run those on a throwaway
+# test printer only. Output goes to /tmp/ocfs-tests/PART.log; one line per part:
+#   PASS CR8-cmd-tools
+#   FAIL CR1-startup (exit 1, /tmp/ocfs-tests/CR1-startup.log)
+#   SKIP CR2-usershare (destructive)
+# Exit: 0 when no part failed and something ran, 1 otherwise.
+
+DIR=/usr/share/ocfs/tests
+LOGS=/tmp/ocfs-tests
+destructive=0
+[ "$1" = --destructive ] && { destructive=1; shift; }
+mkdir -p "$LOGS"
+
+if [ $# -gt 0 ]; then parts=$*; else
+    parts=$(cd "$DIR" 2>/dev/null && for d in */; do [ -f "$d/run.sh" ] && echo "${d%/}"; done)
+fi
+[ -n "$parts" ] || { echo "ocfs-run-tests: no tests in $DIR"; exit 1; }
+
+failed=0 ran=0
+for p in $parts; do
+    t=$DIR/$p
+    if [ ! -f "$t/run.sh" ]; then
+        echo "FAIL $p (no $t/run.sh)"; failed=1; continue
+    fi
+    if [ -f "$t/DESTRUCTIVE" ] && [ $destructive = 0 ]; then
+        echo "SKIP $p (destructive)"; continue
+    fi
+    (cd "$t" && OCFS_TESTS=$t /bin/sh ./run.sh) > "$LOGS/$p.log" 2>&1
+    rc=$?
+    ran=1
+    if [ $rc = 0 ]; then echo "PASS $p"; else echo "FAIL $p (exit $rc, $LOGS/$p.log)"; failed=1; fi
+done
+[ $ran = 1 ] || failed=1
+exit $failed

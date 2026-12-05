@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The early hook: /usr/prog/module/driver.sh, when usershare has one (OpenCreator installs
+# its early boot script there: it mounts /usr/data, runs a recovery stick's script and starts
+# OpenCreator). OCFS loads no kernel modules of its own here: its kernel has the SoC's
+# drivers built in.
+case "$1" in
+start|"")
+	[ -f /usr/prog/module/driver.sh ] && /bin/sh /usr/prog/module/driver.sh
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

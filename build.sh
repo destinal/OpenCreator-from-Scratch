@@ -15,8 +15,9 @@
 #              tree), ieee754=relaxed built in -> out/xImage, kernel.config, System.map
 #   modules    8821cu.ko (morrownr, power_on=<pin>), gt9xx_touch.ko (SDK), soc_mcu.ko once
 #              the clean room has written CR6 -> out/modules/
-#   rootfs     Buildroot (Ingenic's 2023.08.3 from the SDK) to OpenCreator's layout, init
-#              scripts of our own (rootfs/) -> out/rootfs.squashfs
+#   rootfs     Buildroot 2026.02.3 (LTS) with Ingenic's r6.0.0 toolchain as external
+#              toolchain, rootfs/ as BR2_EXTERNAL (OpenCreator's mount points and start-up
+#              order, our init scripts, the clean-room parts) -> out/rootfs.squashfs
 #   python     python-hf for the c5 target with build-python-13 -> out/python-hf-c5.tar.gz
 #   kalico     Kalico host tree (klippy) and the four chips' firmware (eBoard, heaterBoard,
 #              levelBoard, mainBoardGD) at the pinned commit
@@ -222,7 +223,43 @@ stage_modules() {
     for k in "$M"/*.ko; do PATH=$TC_BIN:$PATH mips-xburst2-linux-gnu-strip --strip-debug "$k"; done
     say "modules: $(cd "$M" && ls | tr "\n" " ")"
 }
-stage_rootfs()    { todo rootfs "Buildroot 2023.08.3 (SDK) with rootfs/ defconfig and overlay: busybox init, S09/S11/S21/S99 hooks, mount_mmc_ext4 equivalent, wpa_supplicant, dropbear, e2fsprogs, glibc 2.33 compatible with python-hf"; }
+# ---- root file system (phase 3) ----
+BR_VER=2026.02.3
+BR_SRC=$WORK/buildroot-$BR_VER           # Buildroot, unpacked
+BR_OUT=$WORK/rootfs-out                  # its build (O=)
+ROOTFS_MAX=104857600                     # the rootfs partitions: 204800 sectors
+
+brmake() {
+    # Buildroot's own make runs one package at a time; BR2_JLEVEL is each package's -j
+    OCFS_TOOLCHAIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0 OCFS_OUT=$OUT \
+    OCFS_VERSION=$VERSION BR2_DL_DIR=$DL/buildroot \
+        $NICE make -C "$BR_SRC" O="$BR_OUT" BR2_EXTERNAL="$TOP/rootfs" BR2_JLEVEL="$JOBS" "$@"
+}
+
+stage_rootfs() {
+    [ -x "$TC_BIN/mips-xburst2-linux-gnu-gcc" ] || stage_toolchain
+    if [ ! -f "$BR_SRC/.ocfs-unpacked" ]; then
+        fetch_one buildroot
+        rm -rf "$BR_SRC" "$WORK/buildroot.part"; mkdir -p "$WORK/buildroot.part"
+        $NICE tar -xJf "$DL/buildroot-$BR_VER.tar.xz" -C "$WORK/buildroot.part"
+        mv "$WORK/buildroot.part/buildroot-$BR_VER" "$BR_SRC"; rmdir "$WORK/buildroot.part"
+        touch "$BR_SRC/.ocfs-unpacked"
+    fi
+    mkdir -p "$BR_OUT" "$OUT" "$DL/buildroot"
+    [ -d "$OUT/modules" ] || say "rootfs: no out/modules yet (./build.sh modules): the seed gets no kernel modules"
+    brmake ocfs_creator5_defconfig >/dev/null
+    # the clean-room parts are local sources that change: always taken afresh
+    brmake ocfs-cleanroom-dirclean >/dev/null
+    say "rootfs: Buildroot $BR_VER (nice, -j$JOBS per package; the first build takes an hour or more)"
+    brmake
+    img=$BR_OUT/images/rootfs.squashfs
+    size=$(wc -c < "$img")
+    [ "$size" -le "$ROOTFS_MAX" ] || die "rootfs.squashfs is $size bytes: larger than the rootfs partition"
+    cp "$img" "$OUT/rootfs.squashfs"
+    say "rootfs: clean-room parts:"
+    sed 's/^/    /' "$BR_OUT/target/usr/share/ocfs/cleanroom.txt" 2>/dev/null || true
+    say "rootfs: $OUT/rootfs.squashfs ($size bytes)"
+}
 stage_python()    { todo python "build-python-13 ./build.sh c5 with KALICO_REF from sources.lock"; }
 stage_kalico()    { todo kalico "Kalico klippy at the pinned commit; chip builds (OpenCreator's mcu-firmware configs)"; }
 stage_stack()     { todo stack "Moonraker checkout + venv recipe, Fluidd/Mainsail release zips, nginx, ustreamer (creator5 branch), mjpg-streamer, GrumpyScreen"; }
@@ -243,11 +280,11 @@ stage_package() {
 case "${1:-}" in
 --list)
     for s in $STAGES; do
-        case $s in fetch|toolchain|kernel|modules|package) st=works ;; *) st="not yet" ;; esac
+        case $s in fetch|toolchain|kernel|modules|package) st=works ;; rootfs) st="written, first build not finished" ;; *) st="not yet" ;; esac
         printf '%-10s %s\n' "$s" "$st"
     done
     exit 0 ;;
--h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+-h|--help) sed -n '2,31p' "$0"; exit 0 ;;
 esac
 
 run="$*"

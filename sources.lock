@@ -25,6 +25,10 @@ ingenic-x2600-sdk-v2.0   tarball  20230906  ingenic-ftp:DevSupport/X2600E/01_SW/
 mips-xburst2-toolchain   prebuilt-toolchain  r6.0.0  ingenic-ftp:Ingenic-MIPS-Toolchain/releases/ingenic-mips-toolchain-r6.0.0/mips-xburst2-linux-toolchain-r6.0.0.tar.bz2  sha256:4e3359e32c2fb7d9e573ce84370220a66e3998bb911452d82267394fad4086e0  GPL-3.0(gcc),LGPL-2.1(glibc)
 ingenic-cloner           tarball  2.5.80.4  ingenic-ftp:DevSupport/Tools/USBBurner/cloner-2.5.80.4-ubuntu_alpha.tar.gz  sha256:45ddf803db90102b2eed44788202806735df83e3406b723f2d9b7ebb2360d851  proprietary(tool),GPL-2.0(burner_u-boot)
 
+# ---- the root file system's build system. Buildroot's packages' own sources are pinned by
+#      its package/*/*.hash files; build.sh keeps them in dl/buildroot/ ----
+buildroot                tarball  2026.02.3  https://buildroot.org/downloads/buildroot-2026.02.3.tar.xz  sha256:5a59e7501b0b4ec52c41f4bfa79412320e0b37eae5f719605a258e8d0c6fc7fb  GPL-2.0-or-later
+
 # ---- the FlashForge C5 modding group (reference work and components) ----
 opencreator-fs           git  9e4954a331b41b6713eb757ecabaff6709373c24  https://github.com/FlashForge-C5-Modding-Group/opencreator-fs.git  commit  MIT
 opencreator-installer    git  346250a2d609772dd56dfe0982734f46d3f0bc86  https://github.com/FlashForge-C5-Modding-Group/touchscreen-installer.git  commit  LGPL-3.0-only
