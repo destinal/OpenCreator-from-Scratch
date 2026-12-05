@@ -266,3 +266,26 @@ eMMC's clock from its device tree).
 login prompt; built, not run); the model question on the touchscreen (the printer's old
 `app_startup.sh` named the model); the plain Creator 5; an OCFS update's `/etc` merge on the
 printer (run on the build host against a sandbox only).
+
+### Phase 6, 2026-12-05: the package, written onto a printer that keeps its user data
+
+**Set-up.** `./build.sh boot package` (the SPL: 200572 bytes; the package: MBR, GPT and SPL,
+the kernel and root file system for both slots, the `ota` flag). A new test printer ("test -
+ocfs4 package", `flashforge-creator5-pro`, Wi-Fi, adb) from the same OpenCreator eMMC image
+as phase 4a, then `pack.py apply --onto` of the package on its disk: the package's erase
+range (the boot area, both slots, `ota`) cleared and its six images written, usershare and
+userdata left as they were. Checked on the host: both kernel slots and the SPL at 0x4400 are
+the built files. All four chips **emulated**; no speed-ups for the boot; **fast heating** for
+the print; OpenCreator's own bed mesh.
+
+| Check | Seen |
+|---|---|
+| Cold first boot from the package's images | the first-boot lines of phase 4a on the console; Klipper ready 155 s after the start (host load 11 to 13) with `mcu`, `eboard`, `eheaterboard`, `levelboard`, all `d949eb53`; Fluidd through nginx HTTP 200; no fault in the kernel log |
+| Homing and the test print | `G28` "ok" after 27 s; `scribbler run-test ID tests/CR3-print/print.gcode`: **complete**, 563 s of printing, no errors (950 s on the host's clock). With fast heating |
+| `-keep-spl` package | on a scratch image only: the boot area and usershare keep their bytes, the old kernel's are cleared, the new kernel is in place. Not booted (its slots are the same files as the full package's) |
+
+**Not seen, and not seeable in an emulator: the SPL.** scribbler starts the kernel itself
+with a Creator 5's command line; nothing runs the bytes at 0x4400. What was checked of the
+SPL on the build host, and how it differs from a printer's own, is in boot/spl/README.md
+(plan Q2, Q25, Q26, Q27). The `ota` flag and the second slot are likewise only written, not
+exercised: the emulator boots the first slot.
