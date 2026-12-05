@@ -22,8 +22,9 @@
 #   kalico     Kalico host tree (klippy) and the four chips' firmware (eBoard, heaterBoard,
 #              levelBoard, mainBoardGD) at the pinned commit
 #   stack      Moonraker, Fluidd, Mainsail, nginx, ustreamer, mjpg-streamer, GrumpyScreen
-#   firstboot  the first-boot seed (firstboot/ + the stack + python-hf + clean-room parts)
-#              packed into the rootfs at /usr/share/ocfs/
+#   firstboot  the first-boot seed from pinned sources (OpenCreator's installer steps; later
+#              the stack and python-hf) -> out/seed/, which the rootfs stage puts at
+#              /usr/share/ocfs/seed/ beside firstboot/ and the clean-room parts
 #   package    out/OCFS-creator5-<version>.ingenic (ingenic/pack.py)
 #
 # Load: builds run under `nice -n 19` with at most -j4 (JOBS=); one stage at a time.
@@ -246,6 +247,7 @@ stage_rootfs() {
         touch "$BR_SRC/.ocfs-unpacked"
     fi
     mkdir -p "$BR_OUT" "$OUT" "$DL/buildroot"
+    [ -d "$OUT/seed/installer" ] || stage_firstboot
     [ -d "$OUT/modules" ] || say "rootfs: no out/modules yet (./build.sh modules): the seed gets no kernel modules"
     brmake ocfs_creator5_defconfig >/dev/null
     # the clean-room parts are local sources that change: always taken afresh
@@ -263,7 +265,30 @@ stage_rootfs() {
 stage_python()    { todo python "build-python-13 ./build.sh c5 with KALICO_REF from sources.lock"; }
 stage_kalico()    { todo kalico "Kalico klippy at the pinned commit; chip builds (OpenCreator's mcu-firmware configs)"; }
 stage_stack()     { todo stack "Moonraker checkout + venv recipe, Fluidd/Mainsail release zips, nginx, ustreamer (creator5 branch), mjpg-streamer, GrumpyScreen"; }
-stage_firstboot() { todo firstboot "firstboot/: format check, usershare per CR2, userdata, CR3 defaults, OpenCreator install steps (Entware as OpenCreator fetches it, no devmem), seed archive"; }
+# ---- first boot's seed (phase 4) ----
+# What first boot needs from pinned sources besides OCFS's own files, put into out/seed/ for
+# the rootfs stage to copy to /usr/share/ocfs/seed/: OpenCreator's installer steps
+# (touchscreen-installer's payload-template, LGPL-3.0, as it is, with its licence) without
+# its prebuilt parts (the camera firmware and its updater and the stock boot picture, which
+# are FlashForge's, and the prebuilt wheels).
+stage_firstboot() {
+    fetch_one opencreator-installer
+    S=$OUT/seed; rm -rf "$S/installer"; mkdir -p "$S/installer"
+    (cd "$DL/opencreator-installer" && git archive --format=tar HEAD payload-template LICENSE.md) |
+        tar -xf - -C "$S/installer" --strip-components=0
+    mv "$S/installer/payload-template"/* "$S/installer/"; rmdir "$S/installer/payload-template"
+    rm -rf "$S/installer/camera-firmware" "$S/installer/soc/wheels" "$S/installer/mcu-firmware"
+    rm -f "$S/installer/common/flash-camera-firmware.sh" "$S/installer/installers"/*/96-flash-camera-firmware.sh
+    # FlashForge's boot picture (the installer keeps it for its "back to stock"), and tunneled
+    # mode, which OCFS does not set up
+    rm -f "$S/installer/common/stock-logo.jpeg"
+    rm -rf "$S/installer/tunnel" "$S/installer/installers/tunnel"
+    git -C "$DL/opencreator-installer" rev-parse HEAD > "$S/installer/COMMIT"
+    # nothing binary may be left: the seed is scripts and pictures only
+    bad=$(find "$S/installer" -type f \( -name '*.bin' -o -name '*.whl' -o -name '*_mips' -o -name '*.ko' \) | head -n 3)
+    [ -z "$bad" ] || die "firstboot: prebuilt files left in the installer seed: $bad"
+    say "firstboot: $S/installer (touchscreen-installer $(cut -c1-7 "$S/installer/COMMIT"))"
+}
 
 stage_package() {
     mkdir -p "$OUT"
@@ -280,7 +305,7 @@ stage_package() {
 case "${1:-}" in
 --list)
     for s in $STAGES; do
-        case $s in fetch|toolchain|kernel|modules|rootfs|package) st=works ;; *) st="not yet" ;; esac
+        case $s in fetch|toolchain|kernel|modules|rootfs|firstboot|package) st=works ;; *) st="not yet" ;; esac
         printf '%-10s %s\n' "$s" "$st"
     done
     exit 0 ;;

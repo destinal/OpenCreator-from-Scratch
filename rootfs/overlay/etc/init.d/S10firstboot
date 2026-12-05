@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# First boot, and the first boot after an OCFS update: when usershare (/usr/prog) was not
+# set up by this OCFS version, OCFS's first-boot program makes it so (firstboot/firstboot.sh
+# in the sources: what was there before is moved aside, the clean-room parts and
+# OpenCreator's launcher are put in place, user data is kept). It runs here, after S09 has
+# mounted usershare and before S11 runs anything from it: a usershare from FlashForge's
+# firmware holds kernel modules that lock OCFS's kernel up. It needs userdata, so that is
+# mounted here (S21 then finds it mounted).
+FIRSTBOOT=/usr/share/ocfs/firstboot/firstboot.sh
+case "$1" in
+start|"")
+	grep -q ' /usr/prog ' /proc/mounts || { echo "ocfs first boot: /usr/prog is not mounted: nothing done"; exit 0; }
+	[ "$(cat /usr/prog/.ocfs-firstboot 2>/dev/null)" = "$(cat /etc/ocfs-version)" ] && exit 0
+	grep -q ' /usr/data ' /proc/mounts || /usr/sbin/mount_mmc_ext4.sh userdata /usr/data/
+	/bin/sh "$FIRSTBOOT"
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# nginx's built-in log and cache folders are under /var, which is in memory: made at every
+# boot. nginx itself is started by OpenCreator (startup/scripts/20-msmr.sh) from
+# /usr/prog/nginx, not from here.
+case "$1" in
+start|"") mkdir -p /var/log/nginx /var/cache/nginx ;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

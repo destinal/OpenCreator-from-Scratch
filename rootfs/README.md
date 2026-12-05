@@ -32,6 +32,8 @@ toolchain.
 | shell and tools | BusyBox 1.37 with Buildroot's configuration and `busybox.fragment`: no `devmem` (see below), plus `ntpd`, `taskset`, `timeout` and the other applets OpenCreator's scripts call, and `stat`, `pgrep`, `pkill`, `modinfo`, `nc`, `rfkill` and a few more everyday tools |
 | storage | e2fsprogs (`mkfs.ext4`, `fsck.ext4`, `resize2fs`, ...), util-linux (`fdisk`, `sfdisk`, `blkid`, `lsblk`, `partx`, ...) |
 | network | wpa_supplicant (nl80211, control socket, `wpa_cli`), `iw`, wireless-regdb, dhcpcd, BusyBox `udhcpc`, dropbear (SSH), curl with OpenSSL and CA certificates |
+| web server | nginx (Buildroot's stable version, with its default HTTP modules). OpenCreator starts `/usr/prog/nginx/sbin/nginx`, which first boot makes a link to it, with OCFS's own `nginx.conf` (`firstboot/usershare/nginx/conf/`) |
+| more tools | what the stock system has and people use on a printer: see "Commands" below |
 | libraries | glibc 2.33 and the GCC 12.1 runtime (toolchain: libgcc, libatomic, libstdc++, and also libgomp and libgfortran, which Buildroot's toolchain check wants declared because the toolchain has them), OpenSSL 3, zlib, libjpeg-turbo |
 | OCFS | the init scripts and `mount_mmc_ext4.sh` (`overlay/`), the clean-room parts (below) |
 
@@ -62,12 +64,13 @@ The same mount points and the same start-up order as the system OpenCreator was 
 | `S01syslogd`, `S02klogd`, `S02sysctl` | Buildroot's |
 | `S09usershare` | `mount_mmc_ext4.sh usershare /usr/prog/` |
 | `S10bootlogo` | unblanks the frame buffer, draws `/usr/prog/logo.jpeg` (else `/etc/logo.jpeg`) with `cmd_jpeg_display` (CR8) when that is installed, backlight on |
+| `S10firstboot` | when usershare was not set up by this OCFS version (`/usr/prog/.ocfs-firstboot`): mounts userdata and runs OCFS's first-boot program `/usr/share/ocfs/firstboot/firstboot.sh` (below). It runs before S11 on purpose: nothing from a usershare that FlashForge's firmware filled may run or load first |
 | `S10mdev` | Buildroot's (mdev as hotplug daemon, module coldplug; the root file system has an empty `modules.dep`, so it loads nothing) |
 | `S11modules` | Buildroot's (loads what `/etc/modules-load.d` lists: nothing) |
 | `S11earlyhook` | runs `/usr/prog/module/driver.sh` if present: OpenCreator's early hook (mounts `/usr/data`, runs a recovery stick's script, starts OpenCreator) |
 | `S21userdata` | `mount_mmc_ext4.sh userdata /usr/data/` (skipped if the early hook mounted it) |
-| `S22firstboot` | when `/usr/prog` has no `app_startup.sh`: runs OCFS's first-boot program `/usr/share/ocfs/firstboot/firstboot.sh` (phase 4; until then it says that there is none) |
 | `S22seedrng` | Buildroot's `S01seedrng`, moved after `S21userdata` by `post-build.sh`: the random seed is kept in `/usr/data/ocfs/seedrng` (`/etc/default/seedrng`) |
+| `S40nginxdirs` | makes nginx's log and cache folders under `/var` (in memory). nginx itself is started by OpenCreator from `/usr/prog/nginx` |
 | `S40network` | Buildroot's (`lo`) |
 | `S41dhcpcd` | Buildroot's (DHCP on any interface until `app_startup.sh` stops it, as on stock) |
 | `S50crond` | BusyBox's (no jobs of OCFS's own) |
@@ -88,6 +91,62 @@ links its login banner there), and `passwd`/`group` have Buildroot's standard us
 to `/usr/prog/etc` at first start and bind-mounts it on `/etc`, which is how OpenCreator's
 installer and scripts can change `/etc`. Changing state under `/var` goes to `/tmp` and
 `/run` (tmpfs). `/opt` is the mount point for Entware (`/usr/data/bin/opt`).
+
+## First boot (`firstboot/`)
+
+`firstboot/firstboot.sh` is installed as `/usr/share/ocfs/firstboot/firstboot.sh` and run by
+`S10firstboot` on the first boot of an OCFS version. It keeps the printer's user data
+(docs/plan.md Q12) and makes usershare OCFS's own:
+
+1. **Guard.** What FlashForge's firmware keeps on usershare (its `PROGRAM`, `module`,
+   `modules`, `etc`, `nginx`, its Klipper, Python and library folders, its pictures: the
+   names in docs/inventory.md) is moved into `/usr/prog/before-ocfs/`. Nothing there is run
+   or loaded, and nothing is deleted: the user can delete the folder to get its space back.
+   Names OCFS does not know stay where they are (OpenCreator's Moonraker, the user's own
+   files). At every run, any kernel module on usershare that is not one of OCFS's three, and
+   FlashForge's panel script, is moved aside too: FlashForge's modules lock OCFS's kernel up
+   (docs/flashforge-modules.md).
+2. **`/etc`.** A new `/usr/prog/etc` is a copy of this root file system's `/etc`. After an
+   OCFS update, the root file system's files replace the copies the user did not change
+   (compared with checksums kept in `/usr/prog/.ocfs-etc.md5`), and changed files stay. The
+   account files (`passwd`, `group`, `shadow`) are never replaced once they exist and never
+   compared. A kept `/etc` from FlashForge's firmware went aside in step 1: it hid OCFS's
+   certificates, its `os-release` and its init scripts.
+3. **usershare.** nginx's folder (`/usr/prog/nginx`: a link to `/usr/sbin/nginx`, OCFS's
+   `nginx.conf`, `mime.types`), then the clean-room set-up (CR2's `usershare-setup.sh`):
+   OCFS's three modules, the two flashers, OpenCreator's early hook and launcher, and CR1's
+   `app_startup.sh` with the printer's model (kept from the script that was there, else from
+   `/usr/data/ocfs-machine`, else asked on the touchscreen).
+4. **userdata.** CR3's default calibration files where the printer has none.
+5. **The stack.** Where userdata has no OpenCreator, its install steps from
+   `firstboot/steps/` (not written yet: docs/plan.md, phase 4b). A kept OpenCreator install
+   is left as it is.
+6. **Settle.** A `camera.conf` that chooses mjpg-streamer is switched to ustreamer (OCFS has
+   no mjpg-streamer, plan Q6); the old file is kept beside it.
+
+When every step worked it writes the OCFS version to `/usr/prog/.ocfs-firstboot`; otherwise
+the next boot runs it again. Its log is `/usr/data/ocfs/firstboot.log`. The root login is not
+touched: OCFS writes no password (docs/plan.md, "Root login").
+
+## Commands
+
+OCFS's root file system has the stock system's commands that OpenCreator's scripts call, and
+the everyday tools people use on a printer. Compared by name with the stock root file
+system's command list:
+
+| Stock commands | OCFS |
+|---|---|
+| BusyBox, e2fsprogs, util-linux, wpa_supplicant, dropbear, curl, dhcpcd | there (newer versions) |
+| `debugfs`, `e2image`, `e4defrag` | added (e2fsprogs) |
+| exFAT and NTFS tools (`mkfs.exfat`, `fsck.exfat`, `ntfs-3g`, `mkntfs`, `ntfsfix`, ...) | added (exfatprogs, ntfs-3g). The kernel mounts FAT, exFAT and NTFS sticks by itself |
+| `ip` with `bridge`, `tc`, `ss` and the rest of iproute2 | added (iproute2) |
+| `ethtool`, `tcpdump`, `strace`, `memtester`, `hostapd` | added |
+| `devmem` | left out on purpose (above) |
+| `gdb`, `gdbserver` | left out: Ingenic's r6.0.0 toolchain has no `gdbserver` to copy, and a debugger is not needed on the printer |
+| `lua`, `luac`, PCRE's and expat's test programs (`pcregrep`, `xmlwf`), `dhrystone` | left out: nothing uses them |
+| CAN tools (`candump`, `cansend`, ...), MTD and UBI tools (`flash_erase`, `ubiattach`, ...), `mount_ubifs.sh` | left out: the printer has no CAN bus and no raw flash |
+| FUSE's `fusermount`, `fuse2fs` | left out: the file systems above are in the kernel |
+| Ingenic's prebuilt tools (`cmd_fb`, `cmd_gpio`, `cmd_mcu`, `cmd_rmem_extra`, `cmd_uevent`, `cmd_usb_device_state`, `show_boot_time`, `jacd`, `jcat`, `jspy`, `jsr`, `bcmserver`, `apptime`) and sample scripts (`adbserver.sh`, `usb_adb_enable.sh`, `rmem_extra_*.sh`) | left out: no public source, and OpenCreator uses none of them. `cmd_pwm` and `cmd_jpeg_display`, which it does use, are clean-room parts (CR8) |
 
 ## The clean-room parts (`cleanroom/`)
 
@@ -120,7 +179,8 @@ the seed at `usershare/modules/` by `post-build.sh`.
 | `busybox.fragment` | BusyBox applets on top of Buildroot's configuration |
 | `dropbear-localoptions.h` | dropbear's SFTP server path |
 | `overlay/` | the init scripts and `mount_mmc_ext4.sh` |
-| `post-build.sh` | mount points, `/etc/os-release`, `/var/db` on tmpfs, `S22seedrng`, the empty `modules.dep`, the module seed, the tests, checks (no `/module_driver`, no `devmem`) |
+| `../firstboot/` | the first-boot program and what it puts on usershare besides the clean-room parts |
+| `post-build.sh` | first boot's files, mount points, `/etc/os-release`, `/var/db` on tmpfs, `S22seedrng`, the empty `modules.dep`, the module seed, the tests, checks (no `/module_driver`, no `devmem`) |
 | `package/ocfs-cleanroom/` | the clean-room parts' build |
 | `package/ocfs-regread/` | the tests' read-only register reader |
 | `external.desc`, `external.mk`, `Config.in` | the `BR2_EXTERNAL` tree |

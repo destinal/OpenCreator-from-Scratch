@@ -47,9 +47,30 @@ if [ -n "${OCFS_OUT:-}" ] && ls "$OCFS_OUT"/modules/*.ko >/dev/null 2>&1; then
     cp "$OCFS_OUT"/modules/*.ko "$T/usr/share/ocfs/seed/usershare/modules/"
 fi
 
+# first boot (firstboot/): the program S10firstboot runs, its install steps, and what it
+# puts on usershare besides the clean-room parts (nginx's configuration)
+SRC=${BR2_EXTERNAL_OCFS_PATH:?}/..
+FB=$T/usr/share/ocfs/firstboot
+rm -rf "$FB"; mkdir -p "$FB"
+cp "$SRC/firstboot/firstboot.sh" "$FB/firstboot.sh"
+[ ! -d "$SRC/firstboot/steps" ] || cp -R "$SRC/firstboot/steps" "$FB/steps"
+mkdir -p "$T/usr/share/ocfs/seed/usershare"
+cp -R "$SRC/firstboot/usershare/." "$T/usr/share/ocfs/seed/usershare/"
+
+# what build.sh's firstboot stage prepared from pinned sources (OpenCreator's installer
+# steps): into the seed as it is
+if [ -n "${OCFS_OUT:-}" ] && [ -d "$OCFS_OUT/seed" ]; then
+    cp -R "$OCFS_OUT/seed/." "$T/usr/share/ocfs/seed/"
+fi
+
+# an init script this tree no longer has (Buildroot keeps the target folder between builds)
+rm -f "$T/etc/init.d/S22firstboot"
+
+# nginx is started by OpenCreator from /usr/prog/nginx, never by init
+rm -f "$T/etc/init.d/S50nginx"
+
 # the on-target tests (docs/test-plan.md): the top-level tests/ and each clean-room part's
 # tests/, run on the printer with ocfs-run-tests
-SRC=${BR2_EXTERNAL_OCFS_PATH:?}/..
 TESTS=$T/usr/share/ocfs/tests
 rm -rf "$TESTS"
 if [ -d "$SRC/tests" ]; then
