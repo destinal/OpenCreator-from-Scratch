@@ -115,7 +115,58 @@ stage_toolchain() {
 
 todo() { say "$1: not written yet (phase 2) - $2"; return 0; }
 
-stage_boot()      { todo boot "Ingenic SDK v5.0 u-boot, config x2600e_base_ota_xImage_msc0, partitions.tab from ingenic/creator5-layout.json, loglevel/console/mem arguments as the printer's SPL"; }
+# ---- the SPL (phase 6) ----
+# Ingenic's U-Boot 2013.07 from the SDK, configuration x2600e_base_ota_xImage_msc0: an SPL
+# that starts Linux itself (no U-Boot proper is used at boot), reads the `ota` partition
+# and takes `kernel`/`rootfs` or `kernel2`/`rootfs2`. Two changes, both made here:
+# the partition table built into it (boot/spl/partitions-tab.py from the layout file) and
+# the board header's console and command line, as the printer's own SPL has them
+# (docs/ingenic-format.md). NOT run by any emulator: see docs/plan.md Q2.
+stage_boot() {
+    stage_toolchain
+    SDKU=ingenic-linux-kernel5.10-x2600-v5.0-20251115
+    f=$DL/$SDKU.tar.bz2
+    [ -f "$f" ] || fetch_one ingenic-x2600-sdk-v5.0
+    U=$WORK/uboot/$SDKU/u-boot
+    if [ ! -f "$U/boards.cfg" ]; then
+        rm -rf "$WORK/uboot"; mkdir -p "$WORK/uboot"
+        $NICE tar -xjf "$f" -C "$WORK/uboot" "$SDKU/u-boot"
+    fi
+    python3 "$TOP/boot/spl/partitions-tab.py" "$TOP/ingenic/creator5-layout.json" \
+        > "$U/board/ingenic/x2600_base/partitions.tab"
+    # The board header: the Creator 5's console (UART0, 115200; Ingenic's board has UART2 at
+    # 3 Mbaud), no `quiet`, and the memory set aside as on the printer's own command line
+    # (rmem 16 MiB, rtos_size 4 MiB). Each line replaces Ingenic's CONFIG_ARG_QUIET line.
+    h=$U/include/configs/x2600_base.h
+    grep -q 'OCFS' "$h" || sed -i 's|^#define CONFIG_ARG_QUIET$|/* OCFS: the Creator 5 */\
+#define CONFIG_ARGS_EXTRA "loglevel=8"\
+#define CONFIG_SYS_UART_INDEX 0\
+#define CONFIG_BAUDRATE 115200\
+#define CONFIG_RMEM_MB 16\
+#define CONFIG_RTOS_SIZE_MB 4|' "$h"
+    grep -q '^#define CONFIG_RTOS_SIZE_MB 4$' "$h" || die "boot: the board header is not as expected"
+    # The host tools must take U-Boot's own libfdt and hash headers, not the ones of the
+    # same names that a build host may have in /usr/include (libfdt, libmd).
+    mkdir -p "$U/hostfdt"
+    for h in libfdt.h libfdt_env.h fdt.h sha1.h sha256.h; do cp "$U/include/$h" "$U/hostfdt/"; done
+    grep -q 'hostfdt' "$U/tools/Makefile" ||
+        sed -i 's|^\(HOSTCPPFLAGS =\t\)-include|\1-I $(SRCTREE)/hostfdt -include|' "$U/tools/Makefile"
+    grep -q 'hostfdt' "$U/tools/Makefile" || die "boot: tools/Makefile is not as expected"
+    cc=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0/bin/mips-xburst2-linux-gnu-
+    # 2013 host-tool sources: what GCC 14 and later refuse by default stays a warning
+    hostcc="${HOSTCC:-cc} -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
+    ( cd "$U" && $NICE make -s distclean >/dev/null 2>&1 || true
+      cd "$U" && $NICE make -s CROSS_COMPILE="$cc" x2600e_base_ota_xImage_msc0_config &&
+      $NICE make -s -j"$JOBS" CROSS_COMPILE="$cc" HOSTCC="$hostcc" ) > "$WORK/uboot/build.log" 2>&1 ||
+        die "boot: the build failed, see $WORK/uboot/build.log"
+    [ -f "$U/u-boot-with-spl-mbr-gpt.bin" ] || die "boot: no u-boot-with-spl-mbr-gpt.bin"
+    mkdir -p "$OUT"
+    cp "$U/u-boot-with-spl-mbr-gpt.bin" "$OUT/u-boot-with-spl-mbr-gpt.ingenic.bin"
+    # what follows the MBR and GPT (34 sectors): the SPL as it goes to 0x4400
+    tail -c +17409 "$U/u-boot-with-spl-mbr-gpt.bin" > "$OUT/u-boot-with-spl.bin"
+    say "boot: $OUT/u-boot-with-spl.bin ($(wc -c < "$OUT/u-boot-with-spl.bin") bytes)"
+}
+
 # ---- kernel and modules (phase 2) ----
 SDK5=ingenic-linux-kernel5.10-x2600-v5.0-20251115
 TC_BIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0/bin
@@ -298,14 +349,20 @@ stage_package() {
         return
     fi
     set -- --image "xImage=$OUT/xImage" --image "rootfs.squashfs=$OUT/rootfs.squashfs"
-    [ -f "$OUT/u-boot-with-spl.bin" ] && set -- "$@" --spl "$OUT/u-boot-with-spl.bin"
-    python3 "$TOP/ingenic/pack.py" pack --out "$OUT/OCFS-creator5-$VERSION.ingenic" "$@"
+    # the same system for a printer that keeps the SPL it has (boot/spl/README.md)
+    python3 "$TOP/ingenic/pack.py" pack --out "$OUT/OCFS-creator5-$VERSION-keep-spl.ingenic" --keep-boot "$@"
+    if [ -f "$OUT/u-boot-with-spl.bin" ]; then
+        python3 "$TOP/ingenic/pack.py" pack --out "$OUT/OCFS-creator5-$VERSION.ingenic" "$@" --spl "$OUT/u-boot-with-spl.bin"
+    else
+        say "package: no SPL built (./build.sh boot): only the keep-spl package is written"
+        rm -f "$OUT/OCFS-creator5-$VERSION.ingenic"
+    fi
 }
 
 case "${1:-}" in
 --list)
     for s in $STAGES; do
-        case $s in fetch|toolchain|kernel|modules|rootfs|firstboot|package) st=works ;; *) st="not yet" ;; esac
+        case $s in fetch|toolchain|boot|kernel|modules|rootfs|firstboot|package) st=works ;; *) st="not yet" ;; esac
         printf '%-10s %s\n' "$s" "$st"
     done
     exit 0 ;;
