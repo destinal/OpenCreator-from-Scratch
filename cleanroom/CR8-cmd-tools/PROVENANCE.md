@@ -42,3 +42,31 @@ program. I worked only from the material below.
   clock, and sets `config`'s period choice, `set_level`, `set_prescale` clipping, `set_wc`
   limits, when `config` is refused, `get_level`'s formula, and vectors 5-9 (in `host-tests/`
   and `tests/run.sh`). I read nothing else for it.
+
+## Amendment A2 (2026-12-04)
+
+- `cleanroom/CR8-cmd-tools.md` amendment A2 at OCFS commit cde5ed0 (the dirty room's
+  differential results and vectors 10-13 and J1-J8), with `cleanroom/README.md`,
+  `cleanroom/QUESTIONS.md`, `docs/test-plan.md` (the on-target test contract) and
+  `rootfs/README.md` (the tests' read-only `devmem`) at the same commit. I did not read
+  `docs/flashforge-modules.md`, which A1 and the commit message mention: it is the dirty
+  room's analysis.
+- Ingenic's X2600 SDK v5.0 kernel (GPL-2.0, public; the tree `build.sh` unpacks):
+  `module_drivers/drivers/pwm/pwm-ingenic-v3.c` (`ingenic_pwm_config`, `ingenic_pwm_enable`,
+  `ingenic_pwm_disable`, `ingenic_pwm_free`, `ingenic_pwm_set_polarity`, the probe's defaults
+  and limits, the `finish_level` attribute), `module_drivers/include/pwm-ingenic-v3.h` (two
+  register offsets), and Linux 5.10's `drivers/pwm/core.c` (`pwm_apply_state`). From them:
+  the driver stops the channel for a duty of 0 % or 100 % and sets the hold level, which then
+  stays; the class refuses a duty or an enable while the period is 0; the driver takes the
+  period as an `int` of nanoseconds. `host-tests/test_cr8.py`'s `SdkDriver` is my model of
+  that, in my own words; no SDK code is in `cmd_pwm.c` or the tests.
+- What changed in `cmd_pwm`: while the channel is off the kernel's duty is the idle one, so
+  the hold level is the idle level (vector 10); a period beyond the kernel's longest is
+  clipped (vector 11); `active_level=0` is made from swapped counts and a 100 % idle duty,
+  without the kernel's polarity (vector 12); the pin name is taken in either case
+  (vector 13). `cmd_jpeg_display` centres the picture (J3-J5).
+- `tests/cr8-j3.jpg`, `cr8-j4.jpg` and `cr8-j5.jpg` are pictures I generated (stripes, a
+  frame, two diagonals, a square), and the hashes in `tests/run.sh` are of Pillow's (libjpeg's)
+  decoding of them laid over `cr8-test.jpg`.
+- Not copied from stock, as A2 lists them and calls them unimportant: the exit status 255,
+  and what the six commands do after `disable`.

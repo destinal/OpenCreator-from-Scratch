@@ -4,11 +4,16 @@ plain file standing in for /dev/fb0.
 
 cmd_pwm: Kalico's creator5_beeper sequence, then each tone's period and duty as the kernel
 would get them (the pitch Kalico computes, assuming the 384 MHz / prescale clock of Q2);
-a second config without disable fails; disable then config works.
-cmd_jpeg_display: the frame buffer holds exactly the decoded picture (Pillow decodes the
-reference; both use libjpeg's default IDCT and upsampling), alpha 0xFF; a missing or broken
-file exits 1 and leaves the frame buffer as it was. With OPENCREATOR_FS set, OpenCreator's
-firmware/bootlogo/stage-0.jpg is drawn too.
+a second config without disable fails; disable then config works. Amendment A2's vectors
+10-13: every write cmd_pwm makes to the PWM class is traced (OCFS_PWM_TRACE) and replayed
+through SdkDriver, a model of the kernel's PWM core and Ingenic's driver written from their
+public sources (drivers/pwm/core.c and sysfs.c of Linux 5.10; pwm-ingenic-v3.c of the X2600
+SDK v5.0), which gives the channel's enable bit and hold level: the pin's level when off.
+cmd_jpeg_display: the frame buffer holds exactly the decoded picture, centred (A2; Pillow
+decodes the reference; both use libjpeg's default IDCT and upsampling), alpha 0xFF; pixels
+outside the picture stay; a missing or broken file exits 1 and leaves the frame buffer as it
+was; a JPEG cut off in its data draws the rows that decode and exits 0. With OPENCREATOR_FS
+set, OpenCreator's firmware/bootlogo/stage-0.jpg is drawn too.
 Run: python3 -m unittest discover -s cleanroom/CR8-cmd-tools/host-tests
 """
 import os
@@ -86,6 +91,94 @@ class FakePwm:
             return f.read().strip()
 
 
+class SdkDriver:
+    """One channel of the X2600's PWM block behind Linux 5.10's PWM class, as the public
+    sources have it. The class refuses a duty or an enable while the period is 0 and a duty
+    above the period, and calls the driver only for a change. The driver (ingenic_pwm_config)
+    takes the period as an int of nanoseconds; it does not run a duty of 0 % or 100 %: it
+    stops the channel and sets the hold ("finish") level, which then stays as it is through
+    real waveforms. Its start level is 0 unless the polarity call is used (which writes
+    channel 0's, whichever channel is asked: the model refuses it)."""
+
+    CLOCK = 384000000
+
+    def __init__(self):
+        self.period = self.duty = 0      # the class's state, ns
+        self.enabled = False
+        self.flag = False                # the driver's "enable asked for"
+        self.full = False                # the driver's "duty is 0 % or 100 %"
+        self.init_level = 0
+        self.hold = 0                    # PWM block + 0x28, this channel's bit
+        self.running = False             # PWM block + 0x08, this channel's bit
+        self.high = self.low = 0         # the waveform's counts
+        self.divider = 0
+        self.exported = True
+        self.rejected = []               # writes the kernel would have refused
+
+    def write(self, attr, text):
+        if attr == "export":
+            self.exported = True
+        elif attr == "unexport":
+            self.exported = False
+            self.period = self.duty = 0  # ingenic_pwm_free; the rest of the state stays
+        elif attr == "period":
+            self.apply(int(text), self.duty, self.enabled, attr, text)
+        elif attr == "duty_cycle":
+            self.apply(self.period, int(text), self.enabled, attr, text)
+        elif attr == "enable":
+            self.apply(self.period, self.duty, text.strip() == "1", attr, text)
+        else:
+            self.rejected.append((attr, text))   # polarity and anything else: not to be used
+
+    def apply(self, period, duty, enabled, attr, text):
+        if not period or duty > period or period > 0x7FFFFFFF:
+            self.rejected.append((attr, text))
+            return
+        if (period, duty) != (self.period, self.duty):
+            self.config(duty, period)
+            self.period, self.duty = period, duty
+        if enabled != self.enabled:
+            if enabled:
+                self.flag = True
+                if not self.full:
+                    self.running = True
+            else:
+                self.running = False
+                self.flag = False
+            self.enabled = enabled
+
+    def config(self, duty_ns, period_ns):
+        whole = ticks = self.CLOCK * period_ns // 1000000000
+        prescale = 0
+        while ticks > 0xFFFF and prescale < 0xFFFF:
+            prescale += 1
+            ticks = whole // prescale
+        if prescale >= 1:
+            prescale -= 1
+        high = ticks * duty_ns // period_ns
+        if duty_ns == period_ns:
+            self.hold = 0 if self.init_level else 1
+            self.full = True
+        elif duty_ns == 0:
+            self.hold = self.init_level
+            self.full = True
+        else:
+            self.full = False
+        self.divider = prescale
+        self.high, self.low = high, ticks - high
+        if self.running and self.full:
+            self.running = False
+        if self.flag and not self.full:
+            self.running = True
+
+    def pin(self):
+        """'low' or 'high' when the pin is steady, else (frequency in Hz, high share)."""
+        if not self.running:
+            return "high" if self.hold else "low"
+        tick = self.CLOCK / (self.divider + 1)
+        return tick / (self.high + self.low), self.high / (self.high + self.low)
+
+
 @unittest.skipUnless(shutil.which("cc"), "no C compiler")
 class Pwm(unittest.TestCase):
     @classmethod
@@ -108,7 +201,8 @@ class Pwm(unittest.TestCase):
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def run_pwm(self, *args):
-        env = dict(os.environ, OCFS_PWM_SYSFS=self.pwm.root, OCFS_PWM_STATE=os.path.join(self.dir, "run"))
+        env = dict(os.environ, OCFS_PWM_SYSFS=self.pwm.root, OCFS_PWM_STATE=os.path.join(self.dir, "run"),
+                   OCFS_PWM_TRACE=os.path.join(self.dir, "trace"))
         exe = os.environ.get("OCFS_TEST_PWM") or os.path.join(self.bin, "cmd_pwm")  # e.g. via qemu-user
         r = subprocess.run([exe] + list(args), env=env,
                            capture_output=True, text=True)
@@ -118,6 +212,29 @@ class Pwm(unittest.TestCase):
         r = self.run_pwm(*args)
         self.assertEqual(r.returncode, 0, "%s: %s" % (args, r.stderr))
         return r
+
+    def driver(self):
+        """The traced writes so far, replayed through the model of the kernel's side."""
+        d = SdkDriver()
+        try:
+            with open(os.path.join(self.dir, "trace")) as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            lines = []
+        for line in lines:
+            where, text = line.split(" ", 1)
+            folder, attr = where.split("/")
+            if folder == "pwm13" or (folder == "pwmchip0" and text.strip() == "13"):
+                d.write(attr, text)
+        self.assertEqual(d.rejected, [], "writes the kernel refuses")
+        return d
+
+    def fresh(self):
+        self.ok("disable", "pc12")
+        self.pwm.sync()
+        with open(os.path.join(self.pwm.chip, "export"), "w") as f:
+            f.write("13")
+        self.pwm.sync()
 
     def configure(self):
         self.ok("disable", "pc12")
@@ -259,9 +376,148 @@ class Pwm(unittest.TestCase):
         self.assertEqual(self.run_pwm("set_level", "pc12", "1").returncode, 2)
         self.assertEqual(self.run_pwm("disable", "pa0").returncode, 2)
 
-    def test_inverted(self):
-        self.ok("config", "pc12", "freq=50000000", "max_level=300", "active_level=0")
-        self.assertEqual(self.pwm.attr(13, "polarity"), "inversed")
+    def off_and_low(self):
+        d = self.driver()
+        self.assertFalse(d.running)
+        self.assertEqual(d.hold, 0)
+        self.assertEqual(d.pin(), "low")
+
+    def test_a2_vector_10_pin_low_between_tones(self):
+        self.fresh()
+        self.ok("config", "pc12", "freq=50000000", "max_level=300", "active_level=1",
+                "accuracy_priority=freq")
+        self.off_and_low()                                 # hold level 0 from config on
+        self.ok("set_level", "pc12", "100")
+        self.ok("set_prescale", "pc12", "6")
+        self.ok("set_wc", "pc12", "12800", "12800")
+        self.ok("enable_channels", "pc12")
+        f, share = self.driver().pin()
+        self.assertAlmostEqual(f, 2500, delta=1)
+        self.assertAlmostEqual(share, 0.5, delta=0.001)
+        self.ok("set_wc", "pc12", "1", "0")                # Kalico's end of a tone
+        self.ok("disable_channels", "pc12")
+        self.off_and_low()
+        self.ok("set_wc", "pc12", "6400", "19200")         # the next tone's counts: still off, low
+        self.off_and_low()
+        self.ok("enable_channels", "pc12")
+        f, share = self.driver().pin()
+        self.assertAlmostEqual(f, 2500, delta=1)
+        self.assertAlmostEqual(share, 0.25, delta=0.001)
+        self.ok("disable_channels", "pc12")
+        self.off_and_low()
+
+    def test_a2_pin_low_after_any_counts(self):
+        """Item 1: low whenever the channel is off, whatever came before."""
+        self.fresh()
+        self.ok("config", "pc12", "freq=50000000", "max_level=300")
+        for before in (("set_level", "pc12", "300"), ("set_level", "pc12", "0"),
+                       ("set_wc", "pc12", "1", "0"), ("set_wc", "pc12", "0", "1"),
+                       ("set_wc", "pc12", "65535", "65535"), ("set_prescale", "pc12", "65535")):
+            self.ok("set_level", "pc12", "100")            # on
+            self.ok(*before)
+            self.ok("disable_channels", "pc12")
+            self.off_and_low()
+            if before[0] != "set_level":                   # (set_level switches the output on)
+                self.ok(*before)                           # the same while off: stays low
+                self.off_and_low()
+        # steady active while on is the active level (as stock, through the pin)
+        self.ok("enable_channels", "pc12")
+        self.ok("set_wc", "pc12", "1", "0")
+        self.assertEqual(self.driver().pin(), "high")
+        # a claimed channel that is configured again, and one that is released
+        self.ok("disable_channels", "pc12")
+        self.ok("config", "pc12", "freq=1000", "max_level=100")
+        self.off_and_low()
+        self.ok("set_level", "pc12", "100")
+        self.assertEqual(self.driver().pin(), "high")
+        self.ok("disable", "pc12")
+        self.off_and_low()
+
+    def test_kalico_tones_leave_the_pin_low(self):
+        self.configure()
+        self.ok("set_wc", "pc12", "1", "0")
+        self.ok("disable_channels", "pc12")
+        self.off_and_low()
+        for f in (20, 440, 2500, 20000):
+            self.tone(f)
+            self.off_and_low()
+
+    def test_a2_vector_11_prescale_clipped(self):
+        self.fresh()
+        self.ok("config", "pc12", "freq=50000000", "max_level=300", "active_level=1",
+                "accuracy_priority=freq")
+        self.ok("set_level", "pc12", "100")
+        self.ok("set_prescale", "pc12", "70000")           # 7 ticks of 384 MHz / 65535
+        with open(os.path.join(self.dir, "run", "pc12")) as f:
+            self.assertIn("prescale=65535\n", f.read())
+        f, share = self.driver().pin()
+        self.assertAlmostEqual(f, 384000000 / 65535 / 7, delta=0.5)
+        # counts whose period the kernel cannot give: the longest it can, the same share
+        self.ok("set_wc", "pc12", "16000", "48000")        # 10.9 s asked for
+        self.assertEqual(self.pwm.attr(13, "period"), "2147483647")
+        d = self.driver()
+        f, share = d.pin()
+        self.assertTrue(d.running)
+        self.assertAlmostEqual(1 / f, 2.147, delta=0.01)
+        self.assertAlmostEqual(share, 0.25, delta=0.001)
+        self.ok("set_prescale", "pc12", "6")               # and back
+        f, share = self.driver().pin()
+        self.assertAlmostEqual(f, 1000, delta=0.5)
+        self.ok("disable_channels", "pc12")
+        self.off_and_low()
+
+    def test_a2_vector_12_active_level_0(self):
+        self.fresh()
+        self.ok("config", "pc12", "freq=100", "max_level=255", "active_level=0")
+        d = self.driver()
+        self.assertEqual((d.running, d.pin()), (False, "high"))    # idles high from config on
+        self.ok("set_level", "pc12", "64")
+        f, share = self.driver().pin()
+        self.assertAlmostEqual(f, 100, delta=0.1)
+        self.assertAlmostEqual(1 - share, 64 / 255, delta=0.001)   # low for a quarter
+        self.ok("set_wc", "pc12", "100", "300")                    # 100 ticks active (low)
+        f, share = self.driver().pin()
+        self.assertAlmostEqual(share, 0.75, delta=0.001)
+        self.ok("set_level", "pc12", "255")                        # steadily active: low
+        self.assertEqual(self.driver().pin(), "low")
+        self.ok("set_level", "pc12", "0")                          # steadily idle: high
+        self.assertEqual(self.driver().pin(), "high")
+        self.ok("set_level", "pc12", "64")
+        self.ok("disable_channels", "pc12")
+        d = self.driver()
+        self.assertEqual((d.running, d.pin()), (False, "high"))
+        self.ok("set_wc", "pc12", "1", "0")
+        self.assertEqual(self.driver().pin(), "high")
+        self.ok("disable", "pc12")
+        self.assertEqual(self.driver().pin(), "high")
+        # the kernel's polarity is never written (the driver would store it for channel 0)
+        with open(os.path.join(self.dir, "trace")) as f:
+            self.assertNotIn("polarity", f.read())
+        # configured again the usual way round, the pin idles low
+        self.pwm.sync()
+        with open(os.path.join(self.pwm.chip, "export"), "w") as f:
+            f.write("13")
+        self.pwm.sync()
+        self.ok("config", "pc12", "freq=1000", "max_level=10")
+        self.off_and_low()
+
+    def test_a2_vector_13_upper_case_pin(self):
+        self.fresh()
+        self.ok("config", "PC12", "freq=1000", "max_level=10")
+        self.assertTrue(os.path.exists(os.path.join(self.dir, "run", "pc12")))
+        self.ok("set_level", "Pc12", "5")
+        self.assertEqual(self.pwm.attr(13, "enable"), "1")
+        self.ok("disable", "PC12")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "run", "pc12")))
+        self.assertEqual(self.run_pwm("disable", "PA01").returncode, 2)
+        self.assertEqual(self.run_pwm("disable", "PZ1").returncode, 1)
+
+    def test_first_disable_of_an_unclaimed_pin(self):
+        """Kalico starts with `disable pc12`: exit 0 whether or not the channel exists."""
+        self.ok("disable", "pc12")
+        self.pwm.sync()
+        self.assertFalse(os.path.isdir(os.path.join(self.pwm.chip, "pwm13")))
+        self.ok("disable", "pc12")
 
 
 @unittest.skipUnless(shutil.which("cc") and Image, "no C compiler or Pillow")
@@ -303,36 +559,94 @@ class Jpeg(unittest.TestCase):
         return path
 
     def expect(self, path):
-        """BGRA bytes of the decoded picture as the frame buffer should hold it (480 wide)."""
+        """The frame buffer as it should be after drawing: the decoded picture as B,G,R,A,
+        centred (corner at ((480 - W) / 2, (800 - H) / 2), each rounded toward zero; a larger
+        picture cropped evenly), every other pixel as it is now."""
         im = Image.open(path).convert("RGB")
         w, h = im.size
+        ox, oy = int((480 - w) / 2), int((800 - h) / 2)
+        sx, sy, dx, dy = max(-ox, 0), max(-oy, 0), max(ox, 0), max(oy, 0)
+        cw, ch = min(w, 480), min(h, 800)
         before = bytearray(self.fbdata())
-        for y in range(min(h, 800)):
-            row = im.crop((0, y, min(w, 480), y + 1)).tobytes()
-            for x in range(min(w, 480)):
+        for y in range(ch):
+            row = im.crop((sx, sy + y, sx + cw, sy + y + 1)).tobytes()
+            out = bytearray()
+            for x in range(cw):
                 r, g, b = row[3 * x:3 * x + 3]
-                o = (y * 480 + x) * 4
-                before[o:o + 4] = bytes([b, g, r, 0xFF])
+                out += bytes([b, g, r, 0xFF])
+            o = ((dy + y) * 480 + dx) * 4
+            before[o:o + len(out)] = out
         return bytes(before)
 
-    def test_full_frame(self):
-        for sub in (0, 2):  # 4:4:4 and 4:2:0
-            p = self.picture(480, 800, sub)
-            want = self.expect(p)
-            self.assertEqual(self.show(p).returncode, 0)
-            self.assertTrue(self.fbdata() == want, "subsampling %d" % sub)
+    def region(self, data, x0, y0, x1, y1):
+        return b"".join(data[(y * 480 + x0) * 4:(y * 480 + x1) * 4] for y in range(y0, y1))
 
-    def test_clipped_and_small(self):
-        p = self.picture(600, 900, 2)
+    def draw(self, w, h, sub):
+        p = self.picture(w, h, sub)
+        before = self.fbdata()
         want = self.expect(p)
-        self.assertEqual(self.show(p).returncode, 0)
-        self.assertTrue(self.fbdata() == want)
-        p = self.picture(100, 50, 0)
-        want = self.expect(p)
-        self.assertEqual(self.show(p).returncode, 0)
-        self.assertTrue(self.fbdata() == want)   # the rest of the screen untouched
+        r = self.show(p)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = self.fbdata()
+        self.assertTrue(got == want, "%dx%d subsampling %d" % (w, h, sub))
+        return before, got, Image.open(p).convert("RGB")
 
-    def test_missing_and_broken(self):
+    def bgra(self, im, box):
+        raw = im.crop(box).tobytes()
+        return b"".join(bytes([raw[i + 2], raw[i + 1], raw[i], 0xFF]) for i in range(0, len(raw), 3))
+
+    def test_j1_j2_full_frame(self):
+        for sub in (0, 2):  # J1 4:4:4 and J2 4:2:0: libjpeg's decoding
+            self.draw(480, 800, sub)
+
+    def test_j3_small_picture_centred(self):
+        before, got, im = self.draw(200, 100, 2)
+        self.assertTrue(self.region(got, 140, 350, 340, 450) == self.bgra(im, (0, 0, 200, 100)))
+        # all other pixels unchanged
+        self.assertTrue(self.region(got, 0, 0, 480, 350) == self.region(before, 0, 0, 480, 350))
+        self.assertTrue(self.region(got, 0, 450, 480, 800) == self.region(before, 0, 450, 480, 800))
+        self.assertTrue(self.region(got, 0, 350, 140, 450) == self.region(before, 0, 350, 140, 450))
+        self.assertTrue(self.region(got, 340, 350, 480, 450) == self.region(before, 340, 350, 480, 450))
+
+    def test_j4_larger_picture_cropped_evenly(self):
+        before, got, im = self.draw(640, 900, 2)
+        self.assertTrue(got == self.bgra(im, (80, 50, 560, 850)))
+
+    def test_j5_landscape_picture(self):
+        before, got, im = self.draw(800, 480, 0)
+        self.assertTrue(self.region(got, 0, 160, 480, 640) == self.bgra(im, (160, 0, 640, 480)))
+        self.assertTrue(self.region(got, 0, 0, 480, 160) == self.region(before, 0, 0, 480, 160))
+        self.assertTrue(self.region(got, 0, 640, 480, 800) == self.region(before, 0, 640, 480, 800))
+
+    def test_j6_one_pixel_larger(self):
+        before, got, im = self.draw(481, 801, 2)
+        self.assertTrue(got == self.bgra(im, (0, 0, 480, 800)))
+
+    def test_odd_sizes_round_toward_zero(self):
+        before, got, im = self.draw(101, 51, 0)       # corner at (189, 374)
+        self.assertTrue(self.region(got, 189, 374, 290, 425) == self.bgra(im, (0, 0, 101, 51)))
+        before, got, im = self.draw(483, 803, 0)      # (480 - 483) / 2 = -1: starts at 1, 1
+        self.assertTrue(got == self.bgra(im, (1, 1, 481, 801)))
+
+    def test_j8_cut_off_in_the_middle(self):
+        good = self.picture(480, 800, 2)
+        with open(good, "rb") as f:
+            data = f.read()
+        cut = os.path.join(self.dir, "cut-middle.jpg")
+        with open(cut, "wb") as f:
+            f.write(data[:len(data) // 2])
+        before = self.fbdata()
+        r = self.show(cut)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = self.fbdata()
+        full = self.bgra(Image.open(good).convert("RGB"), (0, 0, 480, 800))
+        rows = 0                                       # the rows that decoded, from the top
+        while rows < 800 and got[rows * 1920:(rows + 1) * 1920] == full[rows * 1920:(rows + 1) * 1920]:
+            rows += 1
+        self.assertGreater(rows, 100)
+        self.assertLess(rows, 800)
+
+    def test_j7_missing_and_broken(self):
         before = self.fbdata()
         r = self.show(os.path.join(self.dir, "missing.jpg"))
         self.assertEqual(r.returncode, 1)

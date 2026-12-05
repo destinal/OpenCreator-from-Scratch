@@ -14,18 +14,37 @@
  *   cmd_pwm disable <pin>              output off, channel released
  *   cmd_pwm -h | --help
  *
- * Behaviour as amendment A1 of the specification describes the stock channel: counts are
- * ticks of 384 MHz / prescale (verified); config's freq is the output frequency (period
+ * Behaviour as amendments A1 and A2 of the specification describe the stock channel: counts
+ * are ticks of 384 MHz / prescale (verified); config's freq is the output frequency (period
  * floor(384 MHz / freq) at prescale 1, or a larger prescale when that does not fit 16 bits);
  * set_level switches the output on; config fails while the output is on. Works through the
  * kernel's PWM class (/sys/class/pwm/pwmchipN/pwmM): counts are turned into nanoseconds,
  * rounded up so a kernel that truncates gets the same tick counts. The claimed state lives in
  * /run/cmd_pwm/<pin> so invocations agree.
+ *
+ * The pin's level while the channel is off (A2). Ingenic's PWM driver (pwm-ingenic-v3.c)
+ * does not run a duty of 0 % or 100 %: it switches the channel off and makes the channel's
+ * hold level the level asked for, and that hold level then stays until the next 0 % or 100 %.
+ * So this program keeps one rule: WHILE THE CHANNEL IS OFF THE KERNEL'S DUTY IS THE IDLE ONE
+ * (0 % for active_level=1, 100 % for active_level=0). The idle duty is written before the
+ * channel is switched off (disable_channels, disable, config), and counts given while the
+ * channel is off (set_wc, set_prescale) are only remembered and reach the kernel with
+ * enable_channels or set_level. A set_wc H 0 while the channel is on holds the pin at the
+ * active level, as stock does, until the channel is switched off.
+ *
+ * active_level=0 is made from the counts and the hold level (the kernel's polarity is not
+ * used: the driver stores it for channel 0 whichever channel is asked): the two counts change
+ * places and the idle duty is 100 %.
+ *
+ * A period longer than the kernel takes (its driver gets the period as a signed 32-bit
+ * number of nanoseconds) is clipped to the longest, keeping the duty's share.
  * Exit 0 on success, 1 on a usage error, 2 on a driver or state error (message on stderr).
  *
  * Environment (for tests): OCFS_PWM_SYSFS (default /sys/class/pwm), OCFS_PWM_STATE
- * (default /run/cmd_pwm).
+ * (default /run/cmd_pwm), OCFS_PWM_TRACE (a file that gets a line for every write to the PWM
+ * class: "<folder>/<attribute> <text>").
  */
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -39,6 +58,8 @@
 #include <unistd.h>
 
 #define BASE_CLOCK 384000000ull
+#define MAX_PERIOD_NS 2147483647ull /* the driver takes the period as an int of ns */
+#define STEADY_PERIOD_NS 1000000ull /* for a steady level when the kernel has no period yet */
 
 static const char *sysfs = "/sys/class/pwm";
 static const char *statedir = "/run/cmd_pwm";
@@ -65,7 +86,7 @@ static void usage(FILE *out)
 	      "       cmd_pwm enable_channels <pin>\n"
 	      "       cmd_pwm disable_channels <pin>\n"
 	      "       cmd_pwm disable <pin>\n"
-	      "<pin>: an Ingenic pin name with a PWM function, such as pc12\n", out);
+	      "<pin>: an Ingenic pin name with a PWM function, such as pc12 (or PC12)\n", out);
 }
 
 static int usage_error(const char *fmt, ...)
@@ -102,7 +123,7 @@ static int channel_of(const char *pin)
 	char port;
 	int num, end = 0;
 	if (sscanf(pin, "p%c%d%n", &port, &num, &end) != 2 || pin[end] || port < 'a' || port > 'e' ||
-	    num < 0 || num > 31)
+	    !isdigit((unsigned char)pin[2]) || num < 0 || num > 31)
 		return -2;
 	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++)
 		if (map[i].port == port && num >= map[i].first && num <= map[i].last)
@@ -141,6 +162,17 @@ static int read_text(const char *path, char *buf, size_t len)
 
 static int write_text(const char *path, const char *text)
 {
+	const char *trace = getenv("OCFS_PWM_TRACE");
+	if (trace && *trace) { /* tests: the order of the writes, for a model of the driver */
+		const char *name = strrchr(path, '/'), *dir = name;
+		while (dir && dir > path && dir[-1] != '/')
+			dir--;
+		FILE *t = fopen(trace, "a");
+		if (t && name) {
+			fprintf(t, "%s %s\n", dir, text);
+			fclose(t);
+		}
+	}
 	int fd = open(path, O_WRONLY | O_TRUNC); /* O_TRUNC: no effect on sysfs, needed for test files */
 	if (fd < 0)
 		return -1;
@@ -238,41 +270,83 @@ static void do_unexport(int ch)
 	write_text(path, text);
 }
 
+static unsigned long long get_attr(int ch, const char *attr)
+{
+	char path[600], buf[64];
+	attr_path(path, sizeof(path), ch, attr);
+	return read_text(path, buf, sizeof(buf)) == 0 ? strtoull(buf, NULL, 10) : 0;
+}
+
 static unsigned long long ticks_ns(unsigned long long ticks, unsigned prescale)
 {
 	return (ticks * prescale * 1000000000ull + BASE_CLOCK - 1) / BASE_CLOCK;
 }
 
-/* Program period and duty from the counts; the kernel wants duty <= period at every step. */
-static int apply(int ch, const struct state *s)
+/* Write period and duty; the kernel wants duty <= period at every step. */
+static int program(int ch, unsigned long long period, unsigned long long duty)
 {
-	unsigned long long total = (unsigned long long)s->high + s->low;
-	if (total == 0)
+	unsigned long long cur_period = get_attr(ch, "period"), cur_duty = get_attr(ch, "duty_cycle");
+	if (period == cur_period && duty == cur_duty)
 		return 0;
-	char path[600], buf[64];
-	unsigned long long cur_period = 0, cur_duty = 0;
-	attr_path(path, sizeof(path), ch, "period");
-	if (read_text(path, buf, sizeof(buf)) == 0)
-		cur_period = strtoull(buf, NULL, 10);
-	attr_path(path, sizeof(path), ch, "duty_cycle");
-	if (read_text(path, buf, sizeof(buf)) == 0)
-		cur_duty = strtoull(buf, NULL, 10);
-
-	unsigned long long period = ticks_ns(total, s->prescale);
-	unsigned long long duty = ticks_ns(s->high, s->prescale);
-	/* a steady level (no low or no high time): a period the driver surely takes, no edges */
-	if (s->low == 0 || s->high == 0) {
-		period = cur_period >= 1000 ? cur_period : 1000000;
-		duty = s->low == 0 ? period : 0;
-	}
 	if (period >= cur_duty) {
-		if (set_attr(ch, "period", period) || set_attr(ch, "duty_cycle", duty))
+		if ((period != cur_period && set_attr(ch, "period", period)) ||
+		    set_attr(ch, "duty_cycle", duty))
 			return 2;
 	} else {
 		if (set_attr(ch, "duty_cycle", duty) || set_attr(ch, "period", period))
 			return 2;
 	}
 	return 0;
+}
+
+/*
+ * The channel is on: give the kernel the waveform of the counts. With active_level=0 the
+ * counts change places (the pin is low for the "high" count).
+ */
+static int apply(int ch, const struct state *s)
+{
+	unsigned long long total = (unsigned long long)s->high + s->low;
+	unsigned long long pin_high = s->active_level ? s->high : s->low;
+	unsigned long long period, duty;
+	if (pin_high == 0 || pin_high == total) {
+		/* a steady level: a period the driver surely takes, no edges */
+		period = get_attr(ch, "period");
+		if (period < 1000)
+			period = STEADY_PERIOD_NS;
+		duty = pin_high ? period : 0;
+	} else {
+		period = ticks_ns(total, s->prescale);
+		duty = ticks_ns(pin_high, s->prescale);
+		if (period > MAX_PERIOD_NS) { /* the longest the kernel gives, the same share */
+			duty = (unsigned long long)((long double)duty * MAX_PERIOD_NS / period);
+			period = MAX_PERIOD_NS;
+			if (duty == 0)
+				duty = 1;
+		}
+		if (duty >= period)
+			duty = period - 1;
+	}
+	return program(ch, period, duty);
+}
+
+/*
+ * Switch the channel off with the pin at the idle level: the idle duty first (the driver
+ * then stops the channel and holds the pin there), then enable = 0. A channel just claimed
+ * has no period, and the kernel refuses every write to it but the period; its hold level is
+ * whatever an earlier claim left (the driver keeps it through unexport), so it gets a period
+ * too, which with the duty still 0 makes the hold level low.
+ */
+static int switch_off(int ch, int active_level)
+{
+	if (!exported(ch))
+		return 0;
+	unsigned long long period = get_attr(ch, "period");
+	if (period == 0)
+		period = STEADY_PERIOD_NS;
+	int rc = program(ch, period, active_level ? 0 : period);
+	if (rc)
+		return rc;
+	return set_attr(ch, "enable", 0);
 }
 
 /* ---- state ---- */
@@ -342,7 +416,12 @@ int main(int argc, char **argv)
 		}
 	if (!known)
 		return usage_error("unknown command %s", cmd);
-	const char *pin = argv[2];
+	char pin[8]; /* either case, as stock takes it; lower case from here on */
+	size_t pinlen = strlen(argv[2]);
+	if (pinlen >= sizeof(pin))
+		return usage_error("bad pin name %s (expected like pc12)", argv[2]);
+	for (size_t i = 0; i <= pinlen; i++)
+		pin[i] = (char)tolower((unsigned char)argv[2][i]);
 	int ch = channel_of(pin);
 	if (ch == -2)
 		return usage_error("bad pin name %s (expected like pc12)", pin);
@@ -414,14 +493,11 @@ int main(int argc, char **argv)
 	int claimed = load(&s) == 0;
 
 	if (!strcmp(cmd, "disable")) {
-		if (exported(ch)) {
-			char path[600];
-			attr_path(path, sizeof(path), ch, "enable");
-			write_text(path, "0");
-		}
+		/* off with the pin idle, then released; go on releasing if the kernel objects */
+		rc = switch_off(ch, claimed ? s.active_level : 1);
 		do_unexport(ch);
 		unlink(statefile);
-		return 0;
+		return rc;
 	}
 	if (!strcmp(cmd, "config")) {
 		if (claimed && s.enabled)
@@ -445,13 +521,11 @@ int main(int argc, char **argv)
 		s.prescale = (unsigned)p;
 		s.config_period = (unsigned long)period;
 		s.low = s.config_period; /* idle until set_level or set_wc */
-		char path[600];
-		attr_path(path, sizeof(path), ch, "enable");
-		write_text(path, "0");
-		attr_path(path, sizeof(path), ch, "polarity");
-		if (write_text(path, active ? "normal" : "inversed") < 0 && !active) {
-			do_unexport(ch);
-			return error("cannot set polarity of %s: %s", pin, strerror(errno));
+		/* claimed and off: the pin at the idle level (low, or high with active_level=0) */
+		if ((rc = switch_off(ch, s.active_level))) {
+			if (!claimed)
+				do_unexport(ch);
+			return rc;
 		}
 		return save(&s);
 	}
@@ -482,16 +556,20 @@ int main(int argc, char **argv)
 		s.low = (unsigned long)b;
 	} else if (!strcmp(cmd, "set_prescale")) {
 		s.prescale = (unsigned)a;
-	} else if (!strcmp(cmd, "enable_channels") || !strcmp(cmd, "disable_channels")) {
-		int on = !strcmp(cmd, "enable_channels");
-		if (on && (rc = apply(ch, &s)))
+	} else if (!strcmp(cmd, "enable_channels")) {
+		if ((rc = apply(ch, &s)) || (rc = set_attr(ch, "enable", 1)))
 			return rc;
-		if ((rc = set_attr(ch, "enable", (unsigned long long)on)))
+		s.enabled = 1;
+		return save(&s);
+	} else if (!strcmp(cmd, "disable_channels")) {
+		if ((rc = switch_off(ch, s.active_level)))
 			return rc;
-		s.enabled = on;
+		s.enabled = 0;
 		return save(&s);
 	}
-	if ((rc = apply(ch, &s)))
+	/* set_wc, set_prescale: to the kernel now if the channel is on, else with the next
+	 * enable_channels or set_level (while off the kernel keeps the idle duty) */
+	if (s.enabled && (rc = apply(ch, &s)))
 		return rc;
 	return save(&s);
 }

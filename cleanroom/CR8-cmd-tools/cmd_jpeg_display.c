@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 /*
- * cmd_jpeg_display FILE.jpg: draw a JPEG at the top left of the frame buffer's visible area,
- * clipped to it, without blanking first (OCFS clean-room part CR8,
- * cleanroom/CR8-cmd-tools.md; OpenCreator's bootlogo.sh and OCFS's boot logo script call it).
+ * cmd_jpeg_display FILE.jpg: draw a JPEG centred on the frame buffer's visible area, without
+ * blanking first (OCFS clean-room part CR8, cleanroom/CR8-cmd-tools.md with amendment A2;
+ * OpenCreator's bootlogo.sh and OCFS's boot logo script call it).
+ *
+ * A picture of W x H has its top-left corner at ((xres - W) / 2, (yres - H) / 2), each
+ * division rounded toward zero; a larger picture is cropped evenly on both sides. Pixels
+ * outside the picture are left as they were.
  *
  * The whole picture is decoded before anything is drawn, so a broken file leaves the screen
  * as it was. Exit 0 when drawn; 1 for a missing, unreadable or non-JPEG file or a usage error;
@@ -140,8 +144,13 @@ int main(int argc, char **argv)
 		fprintf(stderr, "cmd_jpeg_display: mmap %s: %s\n", path, strerror(errno));
 		return 2;
 	}
+	/* centred: where the picture's corner goes on the screen, or what is cropped from it
+	 * (C's division rounds toward zero, as the specification asks) */
+	int ox = ((int)var.xres - (int)w) / 2, oy = ((int)var.yres - (int)h) / 2;
+	unsigned sx = ox < 0 ? (unsigned)-ox : 0, sy = oy < 0 ? (unsigned)-oy : 0; /* in the picture */
+	unsigned dx = ox > 0 ? (unsigned)ox : 0, dy = oy > 0 ? (unsigned)oy : 0;   /* on the screen */
 	unsigned cw = w < var.xres ? w : var.xres, ch = h < var.yres ? h : var.yres;
-	size_t origin = (size_t)var.yoffset * line_length + (size_t)var.xoffset * bpp;
+	size_t origin = (size_t)(var.yoffset + dy) * line_length + (size_t)(var.xoffset + dx) * bpp;
 	if (origin + (size_t)(ch ? ch - 1 : 0) * line_length + (size_t)cw * bpp > maplen) {
 		fprintf(stderr, "cmd_jpeg_display: visible area outside the frame buffer memory\n");
 		return 2;
@@ -150,7 +159,7 @@ int main(int argc, char **argv)
 		   var.red.length == 8 && var.green.length == 8 && var.blue.length == 8;
 	uint32_t alpha = chan(0xff, &var.transp);
 	for (unsigned y = 0; y < ch; y++) {
-		const unsigned char *src = rgb + stride * y;
+		const unsigned char *src = rgb + stride * (y + sy) + (size_t)sx * 3;
 		uint8_t *dst = fb + origin + (size_t)y * line_length;
 		if (bgra) {
 			uint32_t *d = (uint32_t *)dst;
