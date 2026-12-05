@@ -6,14 +6,19 @@
  * The driver calls platform_wifi_power_on() before it registers with USB and
  * platform_wifi_power_off() after it leaves.
  *
- * On the Creator 5 the Wi-Fi module's supply is switched by a GPIO, and OpenCreator loads the
- * driver as `insmod 8821cu.ko power_on=PB07`. So this file adds that parameter: an Ingenic pin
- * name (port letter A-E and a pin number 0-31, "PB07" or "pb7"), or a Linux GPIO number. The
- * pin is driven to power_on_level (default 1, high) and the driver waits power_on_delay_ms
- * for the module to come up on USB. Without the parameter nothing is switched, as before.
+ * OpenCreator loads the driver as `insmod 8821cu.ko power_on=PB07`, and so did FlashForge's
+ * start-up script. FlashForge's own build of the driver has no such parameter: the kernel
+ * ignores it ("unknown parameter"), and nothing on a stock printer drives PB07 (its device
+ * tree does not name it either). The Wi-Fi module is powered without it. So by default this
+ * file accepts the parameter and leaves the pin alone, as the stock printer does
+ * (docs/flashforge-modules.md).
  *
- * Written for OCFS from the parameter's documented use (OpenCreator's driver.sh); the active
- * level high is an assumption (opencreator-os docs/printer-facts.md).
+ * To switch a supply pin anyway (another board), also give power_on_level=1 (high) or 0 (low):
+ * the pin given in power_on (an Ingenic pin name, port letter A-E and a number 0-31, "PB07" or
+ * "pb7", or a Linux GPIO number) is then driven to that level, and the driver waits
+ * power_on_delay_ms for the module to come up on USB.
+ *
+ * Written for OCFS.
  */
 #include <linux/module.h>
 #include <linux/moduleparam.h>
@@ -24,11 +29,11 @@
 
 static char *power_on;
 module_param(power_on, charp, 0444);
-MODULE_PARM_DESC(power_on, "GPIO that powers the Wi-Fi module: an Ingenic pin name (PB07) or a GPIO number");
+MODULE_PARM_DESC(power_on, "GPIO that powers the Wi-Fi module: an Ingenic pin name (PB07) or a GPIO number; only driven with power_on_level");
 
-static int power_on_level = 1;
+static int power_on_level = -1;
 module_param(power_on_level, int, 0444);
-MODULE_PARM_DESC(power_on_level, "level that switches the module on (1 high, 0 low)");
+MODULE_PARM_DESC(power_on_level, "-1 (default): leave the power_on pin alone, as stock; 1 or 0: drive it to that level");
 
 static int power_on_delay_ms = 50;
 module_param(power_on_delay_ms, int, 0444);
@@ -60,6 +65,11 @@ int platform_wifi_power_on(void)
 
 	if (!power_on || !*power_on)
 		return 0;
+	if (power_on_level < 0) {
+		pr_info("8821cu: power_on=%s noted, pin left alone (as stock; power_on_level=1 drives it)\n",
+			power_on);
+		return 0;
+	}
 	gpio = ocfs_pin_to_gpio(power_on);
 	if (gpio < 0) {
 		pr_err("8821cu: power_on=%s is not a pin name or GPIO number\n", power_on);

@@ -99,9 +99,9 @@ FlashForge's out-of-tree modules, set up by module parameters. OCFS describes th
 | panel | `ocfs,creator5-kx070` | timing from opencreator-os (stock register dump) |
 | backlight | `backlight_gpio0` on PC14, high = on, off at start | the same pin, level, name and start state as stock's module |
 | I2C0 | PC00/PC01, 400 kHz | the same as stock's I2C module |
-| touch | Goodix at 0x14, reset PC08, interrupt PC07, 800 x 480 | pins and axes as stock's module; the address is our choice (the driver sets it at reset) |
+| touch | Goodix at 0x14, reset PC08, interrupt PC07, 800 x 480, type A reports | pins, axes, address (0x14, selected at reset) and report protocol as stock's module |
 | PWM | PC12 muxed to channel 13 at boot | stock muxes it when the buzzer is configured |
-| key | `gpio-keys`, PB11, low when pressed, KEY_POWER2 | added after the comparison: stock registers this key from a module; with it the input devices are numbered as on stock (event0 the key, event1 the touch chip) |
+| key | `gpio-keys`, PB11, low when pressed, KEY_POWER2, named `md-gpio-keys`, 20 ms debounce | added after the comparison: stock registers this key from a module; with it the input devices are numbered as on stock (event0 the key, event1 the touch chip); name and debounce as stock's module (docs/flashforge-modules.md) |
 | random numbers | on | stock uses a module of its own |
 
 **Different on purpose:** FlashForge's virtual-UART node (`atk,virtual_uart`, its `soc_mcu.ko`'s
@@ -121,7 +121,7 @@ groups, and the spelling of "disabled".
 
 | File | Source | Notes |
 |---|---|---|
-| `8821cu.ko` | morrownr/8821cu-20210916 at the commit Ingenic's Buildroot package pins (GPL-2.0), built as that package does | `boot/modules/8821cu/platform_ops.c` (ours) replaces the driver's empty power hooks: `power_on=PB07` switches the Wi-Fi module's supply pin on before the driver registers (level `power_on_level`, default high; wait `power_on_delay_ms`, default 50) |
+| `8821cu.ko` | morrownr/8821cu-20210916 at the commit Ingenic's Buildroot package pins (GPL-2.0), built as that package does | `boot/modules/8821cu/platform_ops.c` (ours) replaces the driver's empty power hooks. It accepts `power_on=PB07` and, as on stock, leaves the pin alone: FlashForge's own 8821cu has no such parameter and nothing on a stock printer drives PB07 (docs/flashforge-modules.md). `power_on_level=1` or `0` drives it, for another board (wait `power_on_delay_ms`, default 50) |
 | `gt9xx_touch.ko` | the SDK's `module_drivers/drivers/input/touchscreen/gt9xx_touch` (GPL-2.0) as one module (`boot/modules/gt9xx_touch/Kbuild`) | the chip is described in the device tree; the `gtp_*` parameters OpenCreator passes are FlashForge's driver's, and the kernel ignores them with a warning |
 | `soc_mcu.ko` | **not built by this stage yet**: CR6 is clean-room work | `build.sh modules` builds `cleanroom/CR6-soc-mcu/` (a Kbuild and sources) once the clean room has written it; until then OpenCreator's `insmod` fails, which it ignores |
 
@@ -132,8 +132,9 @@ emulator (an emulated Creator 5 Pro made from an eMMC image with OpenCreator ins
 FlashForge's root file system as a test only; OCFS's own root file system is phase 3), with
 `8821cu.ko` and `gt9xx_touch.ko` from this build in `/usr/prog/modules`. For the test,
 FlashForge's own module set (`/module_driver`, built for FlashForge's kernel) was kept from
-loading: on this kernel its PWM and regulator modules oops, as they register devices the
-kernel's built-in drivers already have. OCFS's root file system will not have them. No
+loading: on this kernel they register devices under the built-in drivers' names, and the
+first failures leave the kernel's device list locked (why: docs/flashforge-modules.md). OCFS's
+root file system does not have them. No
 speed-ups were used.
 
 Seen: the SPL's command line with `ieee754=relaxed` appended; `/proc/config.gz`; version

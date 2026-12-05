@@ -62,3 +62,50 @@ and leaves the framebuffer unchanged.
 
 (The rootfs's S10 also runs `cmd_fb enable /dev/fb0`; OCFS's own init script unblanks the
 framebuffer with the standard `FBIOBLANK` ioctl instead.)
+
+## Amendment A1 (dirty room, 2026-12-04): `cmd_pwm`'s channel as the stock PWM driver keeps it
+
+From a study of FlashForge's PWM module (`soc_pwm.ko`, which `cmd_pwm` drives on a stock
+printer). Facts only; see also `docs/flashforge-modules.md`.
+
+- **Tick clock: 384 MHz / prescale. VERIFIED** (QUESTIONS.md Q2 said unverified). The stock
+  driver sets the PWM block's clock to at most 500 MHz, which from the board's 1152 MHz PLL is
+  384 MHz. Kalico's measurements (64 MHz at prescale 6, 8 MHz at prescale 48) and scribbler's
+  emulated clock tree give the same. OCFS's kernel (the SDK's PWM driver, which asks for
+  400 MHz) gets the same 384 MHz too. The replacement should still convert through
+  nanoseconds and not assume the kernel's clock.
+- **Pins and channels:** `pb12`-`pb19` are channels 0-7, `pc07`-`pc14` channels 8-15, and
+  `pe02` is also channel 10. `pc12` (the buzzer) is channel 13. Any other pin is an error.
+- **`config`:** claims the pin, sets the prescale to 1, and chooses the period count for the
+  requested `freq`, which is the **output** frequency, not an input clock:
+  `period = floor(384 MHz / freq)` ticks. Only if that does not fit in 16 bits does it use a
+  prescale `p = floor(period / 65535) + 1` and `period = floor(384 MHz / p / freq)`. With
+  `accuracy_priority=levels`, the period is then rounded down to a multiple of `max_level`
+  (when it is at least `max_level`). `max_level` must be below 65535. `active_level`
+  (default 1) sets the polarity: the output idles at the other level. **`config` fails when
+  the channel's output is on** (the error Kalico's beeper sees as EPERM). A channel that is
+  claimed but off can be configured again.
+- **`set_level L`:** 0 <= L <= `max_level`, else an error. The high time is
+  `floor(L x period / max_level)` ticks, at least 1 for L > 0, and the rest of the period is
+  low (for `active_level=1`). L = 0 holds the pin steadily at the idle level and L =
+  `max_level` steadily at the active level: no edges. The output is switched on.
+- **`set_prescale P`:** 1 <= P <= 65535 (larger is clipped). The tick becomes 384 MHz / P.
+  Only the clock changes, not the counts. The channel must have been configured.
+- **`set_wc H L`:** H ticks at the active level, then L ticks at the idle level (16 bits each),
+  from the next period. The channel must have been configured.
+- **`enable_channels` / `disable_channels <pin>`:** switch that channel's output on or off
+  without releasing it. When off, the pin sits at the idle level.
+- **`disable`:** switches the output off and releases the pin. `config` can then claim it
+  again.
+
+Test vectors added. They were checked against the stock tool on the emulated printer by
+reading the PWM registers. On a printer, put a scope on PC12.
+
+| # | Commands | Expected waveform on PC12 |
+|---|---|---|
+| 5 | `config pc12 freq=50000000 max_level=300 active_level=1 accuracy_priority=freq`, `set_level pc12 100` | period 7 ticks of 384 MHz (54.86 MHz), high 2 ticks |
+| 6 | then `set_prescale pc12 6`, `set_wc pc12 12800 12800`, `enable_channels pc12` | 2.5 kHz, 50 % (25 600 ticks of 64 MHz) |
+| 7 | then `set_prescale pc12 48`, `set_wc pc12 16000 16000` | 250 Hz, 50 % (8 MHz ticks) |
+| 8 | then `config pc12 freq=1000 max_level=100` without `disable` | non-zero exit (the output is on) |
+| 9 | `disable_channels pc12`, then `get_level pc12` | no output on PC12; exit 0; the level printed is high count x `max_level` / the period `config` chose, here 16000 x 300 / 7 = 685714 (stock computes it that way even after `set_wc`; nothing calls `get_level`, so matching it is optional) |
+

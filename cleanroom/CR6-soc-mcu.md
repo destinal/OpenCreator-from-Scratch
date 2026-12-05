@@ -43,3 +43,43 @@ that wants the RISC-V core uses remoteproc.
 | 2 | the same again | fails with "File exists" (harmless; callers ignore it) |
 | 3 | `cat /sys/module/soc_mcu/parameters/enable_jtag_debug` (if the parameter is readable) | `1` |
 | 4 | `modinfo` | vermagic of OCFS's kernel, licence GPL |
+
+## Amendment A1 (dirty room, 2026-12-04)
+
+From a study of FlashForge's module (the usershare build that OpenCreator loads, and the root
+file system's builds of kernel packages 2.0.1 to 2.0.8). Facts only. See also
+`docs/flashforge-modules.md`.
+
+1. **No virtual UART on a stock printer.** FlashForge's module contains the `ttyM` tty
+   driver for the `atk,virtual_uart` node, but its start-up never registers it, in any build.
+   A stock printer has no `/dev/ttyM`. The replacement has none either; this is now the
+   faithful choice, not a dropped feature.
+2. **What loading it does on stock** (in this order):
+   - registers a misc character device named `mcu` (`/dev/mcu`, for Ingenic's `cmd_mcu`);
+   - takes interrupt 26 for the RISC-V core's messages (a fixed number in FlashForge's
+     build, valid only with FlashForge's kernel configuration; **a replacement must not take
+     fixed interrupt numbers** - use the SDK's device-tree based drivers if it needs the
+     core);
+   - with `enable_jtag_debug` non-zero (every caller passes 1): switches pins **PB00, PB01,
+     PB02 and PB03 to function 2** (the X2600's GPIO port B registers: interrupt 0, mask 0,
+     pattern 1 = 1, pattern 0 = 0 for those four bits), and **clears bit 31 of the
+     register at physical address 0x12200FE0**, in the X2600's clock unit for the cores. The
+     SDK's RISC-V remoteproc driver reads bit 31 of that register as the RISC-V core's
+     state. Nothing on the Creator 5 is connected to PB00-PB03 as far as the device trees
+     show (UART1, SPI0, I2C1 and I2C2, which can use them, are off). Function 2 there is not
+     one of the SDK's pin groups (it is taken to be the RISC-V core's debug port).
+3. **Replacement:** do what item 2 does except the interrupt, through kernel interfaces.
+   That means the pin-control or `jzgpio_set_func` interface of the SDK v5.0 kernel for the
+   pins (`arch/mips/xburst2/soc-x2600/gpio.c`), and a mapped register for 0x12200FE0. Do it
+   only when `enable_jtag_debug` is non-zero. Unloading need not undo it (stock's does not).
+   `/dev/mcu` is optional: nothing in OpenCreator opens it.
+
+### Test vectors (added)
+
+| # | Command on OCFS | Expected |
+|---|---|---|
+| 5 | `insmod soc_mcu.ko enable_jtag_debug=1`, then read port B's function registers | PB00-PB03 in function 2; other port B pins unchanged |
+| 6 | the same, then `devmem 0x12200FE0 32` | bit 31 clear |
+| 7 | `insmod soc_mcu.ko enable_jtag_debug=0` on a fresh boot | PB00-PB03 and 0x12200FE0 unchanged |
+| 8 | `ls /dev/ttyM*` after either | nothing |
+

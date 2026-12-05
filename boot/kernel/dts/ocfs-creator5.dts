@@ -48,13 +48,19 @@
 		};
 	};
 
-	/* a key on PB11, low when pressed, reported as KEY_POWER2 (the first input device, event0) */
+	/*
+	 * a key on PB11, low when pressed, reported as KEY_POWER2 (the first input device, event0).
+	 * As on stock: the input device's name "md-gpio-keys" and a 20 ms debounce
+	 * (docs/flashforge-modules.md).
+	 */
 	gpio-keys {
 		compatible = "gpio-keys";
+		label = "md-gpio-keys";
 		key-power2 {
 			label = "KEY_POWER2";
 			gpios = <&gpb 11 GPIO_ACTIVE_LOW INGENIC_GPIO_NOBIAS>;
 			linux,code = <KEY_POWER2>;
+			debounce-interval = <20>;
 		};
 	};
 
@@ -203,7 +209,8 @@
 		touchscreen-size-y = <480>;
 		touchscreen-max-id = <2>;
 		goodix,swap-x2y = <0>;
-		goodix,type-a-report = <0>;
+		/* contacts reported with the type A protocol (BTN_TOUCH and unnumbered contacts), as stock */
+		goodix,type-a-report = <1>;
 		goodix,int-sync = <1>;
 		irq-flags = <1>; /* 1 rising, 2 falling */
 		pinctrl-names = "default", "int-output-high", "int-output-low", "int-input";
