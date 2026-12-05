@@ -16,8 +16,10 @@
 #                early hook and launcher, CR1's start-up script with the printer's model),
 #                nginx's folder
 #   4. userdata  CR3's default calibration files where the printer has none
-#   5. stack     OpenCreator's own install steps, from the seed (firstboot/steps/), where
-#                userdata has no OpenCreator yet
+#   5. stack     OpenCreator's own install steps, from the seed (firstboot/steps/install.sh),
+#                where userdata has no OpenCreator yet: no network is needed for them; what
+#                does need one (Moonraker, the web interface, Entware) follows in the
+#                background once the printer has a network (firstboot/steps/network.sh)
 #   6. settle    what a kept OpenCreator install needs for OCFS: the camera streamer, and
 #                what its installer had written into the old /etc (by the installer's own
 #                step)
@@ -83,6 +85,10 @@ guard() {
         say "usershare was set up by OCFS $(cat "$STAMP"): nothing to move aside"
     else
         for name in $FF_NAMES; do aside "$name"; done
+        # FlashForge's Moonraker: OpenCreator's installer would delete it when it installs
+        # its own. On a printer without OpenCreator it goes aside with the rest; with
+        # OpenCreator, /usr/prog/moonraker is OpenCreator's and stays.
+        [ -x "$DATA/python-hf/bin/python3.13" ] || aside moonraker
         if [ -f "$PROG/app_startup.sh" ]; then
             mkdir -p "$ASIDE"
             cp -p "$PROG/app_startup.sh" "$ASIDE/app_startup.sh" 2>/dev/null
@@ -210,10 +216,23 @@ stack() {
         say "OpenCreator is installed on userdata: kept"
         return 0
     fi
-    if [ ! -f "$SHARE/firstboot/steps/install.sh" ]; then
-        fail "userdata has no OpenCreator, and this root file system has no install steps (firstboot/steps)"
+    if [ ! -f "$SHARE/firstboot/steps/install.sh" ] || [ ! -d "$SEED/stack" ]; then
+        fail "userdata has no OpenCreator, and this root file system has no install steps or no seed for them (firstboot/steps, seed/stack)"
         return 1
     fi
+    # The model, where nothing on the printer says it (an erased printer): asked now, on the
+    # touchscreen, before the minutes of installing, and kept where CR1's installer looks
+    if [ -z "$R" ] && ! grep -q '^[[:space:]]*MACHINE=Creator5' "$PROG/app_startup.sh" 2>/dev/null &&
+        [ ! -s "$DATA/ocfs-machine" ]; then
+        say "the printer's model is not known: it is asked on the touchscreen"
+        insmod "$SEED/usershare/modules/gt9xx_touch.ko" 2>/dev/null
+        m=$(ocfs-ask-model 2>/dev/null)
+        case $m in
+        Creator5|Creator5Pro) echo "$m" > "$DATA/ocfs-machine" && say "model $m chosen on the touchscreen" ;;
+        *) say "the touchscreen gave no model: it is asked again after the install" ;;
+        esac
+    fi
+    say "installing OpenCreator from the seed (a few minutes; no network needed)"
     sh "$SHARE/firstboot/steps/install.sh" || { fail "the OpenCreator install did not finish"; return 1; }
     usershare
 }

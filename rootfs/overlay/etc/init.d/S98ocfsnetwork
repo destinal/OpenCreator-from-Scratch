@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The network steps of a first boot that installed OpenCreator from OCFS's seed
+# (firstboot/steps/network.sh in the sources: Entware, Moonraker, the web interfaces). They
+# need a network, which a printer may only get later, so they run in the background at
+# every boot until they have finished (/usr/data/ocfs/network-steps.pending is their note).
+NETWORK=/usr/share/ocfs/firstboot/steps/network.sh
+case "$1" in
+start|"")
+	if [ -f /usr/data/ocfs/network-steps.pending ] && [ -f "$NETWORK" ]; then
+		echo "ocfs: the network steps of the first boot are not finished: started in the background"
+		nice -n 19 /bin/sh "$NETWORK" </dev/null >/dev/null 2>&1 &
+	fi
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0

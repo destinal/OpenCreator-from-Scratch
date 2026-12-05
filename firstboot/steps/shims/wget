@@ -1,0 +1,34 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# OCFS: `wget` as OpenCreator's installer steps see it (network.sh puts this folder first in
+# their PATH). BusyBox's wget asks the server to close the connection after the file, and a
+# download then ends only when the server does close it: seen in December 2026 with
+# bin.entware.net, which left the last kilobyte of larger files unsent that way, the
+# download hanging for ever (plain wget has no time limit). curl keeps the connection open,
+# knows the file's length and stops there, and gives up a download that stands still. This takes the options the
+# steps use (-q, -S, -T SECONDS, -O FILE or -) and passes the download to curl; anything
+# else goes to the real wget.
+out= url= quiet=
+for a; do
+    case $a in
+    -|-q|-S|-O|-T|-qO|-qO-) ;;
+    -*) exec /usr/bin/wget "$@" ;;
+    esac
+done
+while [ $# -gt 0 ]; do
+    case $1 in
+    -q) quiet=1 ;;
+    -S) exec /usr/bin/wget "$@" ;;
+    -O) out=$2; shift ;;
+    -qO) quiet=1; out=$2; shift ;;
+    -qO-) quiet=1; out=- ;;
+    -T) shift ;;
+    *) url=$1 ;;
+    esac
+    shift
+done
+[ -n "$url" ] || exec /usr/bin/wget
+[ -n "$out" ] || out=$(basename "$url")
+# a download that stands still for a minute is given up (and tried again, as is a refusal by a busy server)
+exec curl -fL ${quiet:+-sS} --retry 6 --retry-delay 10 --connect-timeout 20 --speed-limit 1 --speed-time 60 \
+    -o "$out" "$url"

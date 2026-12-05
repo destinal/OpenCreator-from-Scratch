@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# OCFS: `busybox` as OpenCreator's installer steps see it (network.sh puts this folder first
+# in their PATH). OpenCreator's install-entware.sh writes a byte into kernel memory with
+# `busybox devmem` to switch a FlashForge kernel to legacy NaN. OCFS's kernel needs no such
+# patch (ieee754=relaxed is built in) and the address is a stock kernel's: the write must
+# never happen here (docs/plan.md Q8). OCFS's BusyBox has no devmem applet, and the step
+# would stop there; this answers "done" for devmem and passes everything else on.
+[ "${1:-}" = devmem ] && exit 0
+exec /bin/busybox "$@"

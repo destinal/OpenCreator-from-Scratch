@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# OCFS first boot: stands in for Entware's gcc while OpenCreator's install-stack.sh builds
+# Kalico's c_helper.so, on a printer that has no compiler yet (install.sh sets ENTWARE_GCC
+# to this file; python-hf's cc/bin/gcc then runs it). It hands out the c_helper.so that was
+# built with python-hf from the same Kalico commit (OCFS_PREBUILT_CHELPER) and can do
+# nothing else: every other request fails, as a missing compiler would.
+out=
+prev=
+for a; do
+    [ "$prev" = -o ] && out=$a
+    prev=$a
+done
+case $out in
+*/c_helper.so)
+    [ -f "${OCFS_PREBUILT_CHELPER:-}" ] || { echo "prebuilt-gcc: no prebuilt c_helper.so" >&2; exit 1; }
+    cp "$OCFS_PREBUILT_CHELPER" "$out.ocfs-new" && mv "$out.ocfs-new" "$out"
+    exit $?
+    ;;
+esac
+case " $* " in
+*" -print-file-name="*) exit 0 ;;   # python-hf's wrapper asks for the include folder: none
+esac
+echo "prebuilt-gcc: not a compiler (OCFS first boot); Entware's gcc comes with the network steps" >&2
+exit 1

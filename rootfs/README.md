@@ -75,6 +75,8 @@ The same mount points and the same start-up order as the system OpenCreator was 
 | `S41dhcpcd` | Buildroot's (DHCP on any interface until `app_startup.sh` stops it, as on stock) |
 | `S50crond` | BusyBox's (no jobs of OCFS's own) |
 | `S50dropbear` | SSH. Host keys are made on the printer at its first start and kept in `/usr/data/ocfs/dropbear`. SFTP uses Entware's `/opt/libexec/sftp-server`, which OpenCreator installs, so OpenCreator's `06-sftp.sh` has nothing to patch |
+| `S96ocfsmcu` | the four controller chips (`firstboot/steps/mcu.sh`, docs/chips.md): leaves the chips not yet flashed with this root file system's images (`/usr/share/ocfs/seed/mcu`) for OpenCreator's start-up to flash at this power-on, and looks, in the background, at what the chips report once Klipper is up |
+| `S98ocfsnetwork` | while `/usr/data/ocfs/network-steps.pending` exists: starts first boot's network steps (`firstboot/steps/network.sh`) in the background |
 | `S99appstartup` | runs `/usr/prog/app_startup.sh` (CR1) once with `/bin/sh`, in the background |
 
 **`mount_mmc_ext4.sh NAME DIR`** (in `/usr/sbin`, on the PATH, because OpenCreator's
@@ -119,9 +121,14 @@ installer and scripts can change `/etc`. Changing state under `/var` goes to `/t
    `app_startup.sh` with the printer's model (kept from the script that was there, else from
    `/usr/data/ocfs-machine`, else asked on the touchscreen).
 4. **userdata.** CR3's default calibration files where the printer has none.
-5. **The stack.** Where userdata has no OpenCreator, its install steps from
-   `firstboot/steps/` (not written yet: docs/plan.md, phase 4b). A kept OpenCreator install
-   is left as it is.
+5. **The stack.** A kept OpenCreator install is left as it is. Where userdata has no
+   OpenCreator (a printer that ran FlashForge's firmware until now, or an erased one),
+   `firstboot/steps/install.sh` installs it from the seed with no network: python-hf,
+   OpenCreator's files, Kalico with its Python environment and the printer's configuration
+   (OpenCreator's own installer steps, pointed at the seed's repositories), GrumpyScreen and
+   ustreamer (OCFS's builds), and an nginx site where the printer has none. A printer whose
+   model nothing names is asked on the touchscreen first. What needs a network follows
+   later: see "The network steps" below.
 6. **Settle.** A `camera.conf` that chooses mjpg-streamer is switched to ustreamer (OCFS has
    no mjpg-streamer, plan Q6); the old file is kept beside it. What OpenCreator's installer
    had written into the old `/etc` is written into the new one by the installer's own steps
@@ -135,6 +142,26 @@ password or key of its own (docs/plan.md, "Root login" and Q21).
 OpenCreator's early hook `/usr/prog/module/driver.sh` is written again by first boot, as
 OpenCreator's installer and updater write it. Anything else that keeps a line in that file
 (the scribbler emulator's adb start line, for one) has to put it back.
+
+### The network steps
+
+A printer that got OpenCreator from the seed has Klipper's files, the screen and the camera
+after its first boot, but no Moonraker and no web interface yet, and without Moonraker the
+screen only says that it is waiting for it and Klipper stops in its start-up (the filament
+changer's start-up macro needs Moonraker's database): OpenCreator's installer fetches
+those from the network, and so does OCFS (docs/plan.md Q28). `install.sh` leaves the note
+`/usr/data/ocfs/network-steps.pending`; `S98ocfsnetwork` starts
+`firstboot/steps/network.sh` in the background at every boot while the note exists. It
+waits until the printer has a network (Wi-Fi joined on the screen, or a USB Ethernet
+adapter), then runs OpenCreator's own steps from the seed, each once: Entware (git, gcc,
+curl; the legacy-NaN kernel patch it would apply never runs, `steps/shims/busybox`),
+Moonraker with its Python packages (pip; Pillow and streaming-form-data are OCFS's
+cross-built wheels in the seed), timelapse, Mainsail and Fluidd with nginx serving Fluidd,
+SFTP, the filament-dryer check. Finished steps are listed in
+`/usr/data/ocfs/network-steps.done`, the log is `/usr/data/ocfs/network-steps.log`, and the
+note goes when all have worked. LoopScript's Moonraker loop then starts Moonraker by itself,
+and the steps start Klipper again. `wget` in these steps is `steps/shims/wget`, which hands
+the download to curl (docs/plan.md Q43).
 
 ## Commands
 
