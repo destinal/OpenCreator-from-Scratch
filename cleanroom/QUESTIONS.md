@@ -21,7 +21,9 @@ answers. Main relays them to the dirty room. An answer here amends the specifica
 CR8 does not list. Confirmed: they turn the output on and off, and the channel stays claimed.
 The tick clock is 384 MHz / prescale, worked out from Kalico's own figures (64 MHz at prescale
 6, 8 MHz at prescale 48). It is UNVERIFIED: main will check the pitch on scribbler's emulated
-X2600 PWM.
+X2600 PWM. *Verified by CR8 amendment A1 (commit 99d9404). A1 also specifies `config`'s
+`freq` as the output frequency, `set_level` switching the output on, and `config` failing
+only while the output is on. The implementation follows A1.*
 
 **Q3 (CR8): libjpeg.** `cmd_jpeg_display` needs libjpeg (turbo or 9). The r6.0.0 toolchain's
 sysroot has none. The rootfs stage adds libjpeg-turbo to Buildroot and builds
@@ -35,9 +37,10 @@ stays UNVERIFIED until the dirty room's recorded vectors arrive.
 **Q5 (CR5): erase.** A mass erase (`0x44` with `0xFFFF`, or `0x43` with `0xFF`) is fine: OCFS
 always writes whole images.
 
-## Open
+**Q6 (CR1 step 6): the `Update` flag after `run.sh`.** Answer (main, 2026-12-04): leave it
+to `run.sh`, as implemented, unless a spec amendment says otherwise.
 
-**Q6 (CR1 step 6): the `Update` flag after `run.sh`.** CR1 says to run `run.sh`, sync and
+Original question: CR1 says to run `run.sh`, sync and
 reboot. It does not say who removes `Update`. If `run.sh` leaves it in place, every boot
 flashes and reboots again. The implementation follows the specification: it does not remove
 the flag, and leaves that to `run.sh`. Should `app_startup.sh` rename `Update` before

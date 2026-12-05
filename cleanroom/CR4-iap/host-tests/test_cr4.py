@@ -1,12 +1,9 @@
 # SPDX-License-Identifier: MIT
-"""CR4 tests against a simulated boot stage speaking XMODEM-1K with CRC-16.
-
-UNVERIFIED wire format (cleanroom/QUESTIONS.md Q4): the simulator implements the dirty
-room's expectation, not a recorded exchange. When the dirty room's vectors
-(vectors/iap-*.json) arrive, replay them here instead. What is checked now is what CR4 fixes
-for certain: the command line, the success line, the exit status, giving up in time, never
-sending 'A', and refusing a bad HEX file.
+"""CR4 test vectors (cleanroom/CR4-iap.md, amendment A1) against a stand-in boot stage on a
+pseudo-terminal: the frame vectors (iap-16, iap-1500, iap-2048) and exchanges A-E, plus the
+replacement's own refusals (bad checksum, gap in the image).
 Run: python3 -m unittest discover -s cleanroom/CR4-iap/host-tests
+OCFS_TEST_EXE=<program> runs another build (e.g. the MIPS one through qemu-user).
 """
 import binascii
 import os
@@ -27,24 +24,39 @@ COMMON = os.path.join(os.path.dirname(PART), "common")
 sys.path.insert(0, os.path.join(COMMON, "host-tests"))
 from hexfile import hexfile  # noqa: E402
 
-STX, EOT, ACK, NAK, CAN = 0x02, 0x04, 0x06, 0x15, 0x18
+ACK, NAK, DECLINE, EOT = 0x06, 0x15, 0x07, 0x04
 SUCCESS_STRINGS = ("STM32Write: success", "sendFileSuccessful", "finished successfully")
 
+IAP_16_HEX = ":020000040801F1\n:10000000000102030405060708090A0B0C0D0E0F78\n:00000001FF\n"
+IAP_1500 = bytes((7 * i + 3) % 256 for i in range(1500))
+IAP_2048 = bytes(i % 256 for i in range(2048))
 
-class BootStage(threading.Thread):
-    """Receiver: 'Ready' banner, then 'C' once a second until a frame arrives."""
+# (image, frame) -> (bytes 0-3, CRC bytes, last 6 bytes), from A1's table
+FRAME_VECTORS = {
+    ("iap-16", 0): ("01 00 10 00", "8e 7e", "ff ff ff ff 8e 7e"),
+    ("iap-1500", 0): ("01 00 00 04", "e2 7b", "e7 ee f5 fc e2 7b"),
+    ("iap-1500", 1): ("01 01 dc 01", "61 46", "ff ff ff ff 61 46"),
+    ("iap-2048", 0): ("01 00 00 04", "e0 c2", "fc fd fe ff e0 c2"),
+    ("iap-2048", 1): ("01 01 00 04", "e0 c2", "fc fd fe ff e0 c2"),
+}
 
-    def __init__(self, master, silent=False, nak_frames=(), cancel_at=None, mute_after=None):
+
+def hx(s):
+    return bytes.fromhex(s.replace(" ", ""))
+
+
+class Board(threading.Thread):
+    """Stand-in boot stage: banner, then answers as the case says; records everything."""
+
+    def __init__(self, master, connect=ACK, silent=False, nak_once=(), eot_answer=True):
         super().__init__(daemon=True)
         self.fd = master
+        self.connect = connect
         self.silent = silent
-        self.nak_frames = set(nak_frames)   # NAK these frame numbers once
-        self.cancel_at = cancel_at
-        self.mute_after = mute_after
-        self.received = bytearray()
-        self.frames = 0
-        self.rx = bytearray()               # everything the flasher sent
-        self.done = False
+        self.nak_once = set(nak_once)
+        self.eot_answer = eot_answer
+        self.rx = bytearray()
+        self.events = []        # ("C", t) / ("frame", bytes) / ("eot",)
         self.stop = False
 
     def read(self, n, timeout):
@@ -65,51 +77,39 @@ class BootStage(threading.Thread):
         return out
 
     def run(self):
-        if self.silent:
-            while not self.stop:
-                self.read(1, 0.2)
-            return
-        os.write(self.fd, b"Ready\r\n")
-        expect = 1
+        if not self.silent:
+            time.sleep(0.5)          # the banner comes while the flasher waits its first second
+            os.write(self.fd, b"Ready\r\n")
         nakked = set()
-        os.write(self.fd, b"C")
         while not self.stop:
-            h = self.read(1, 1.0)
-            if not h:
-                if not self.frames:
-                    os.write(self.fd, b"C")  # still waiting for the first frame
+            b = self.read(1, 0.2)
+            if not b:
                 continue
-            if h[0] == EOT:
-                os.write(self.fd, bytes([ACK]))
-                self.done = True
-                return
-            if h[0] != STX:
-                continue
-            rest = self.read(2 + 1024 + 2, 2.0)
-            if len(rest) != 1028:
-                os.write(self.fd, bytes([NAK]))
-                continue
-            blk, inv, data, crc = rest[0], rest[1], rest[2:1026], rest[1026:]
-            if self.mute_after is not None and expect > self.mute_after:
-                continue
-            if self.cancel_at == expect:
-                os.write(self.fd, bytes([CAN, CAN]))
-                return
-            ok = (blk ^ inv) == 0xFF and binascii.crc_hqx(data, 0) == int.from_bytes(crc, "big")
-            if expect in self.nak_frames and expect not in nakked:
-                nakked.add(expect)
-                ok = False
-            if not ok:
-                os.write(self.fd, bytes([NAK]))
-                continue
-            if blk == expect & 0xFF:
-                self.received += data
-                self.frames += 1
-                expect += 1
-            os.write(self.fd, bytes([ACK]))
+            c = b[0]
+            if c == ord("C"):
+                self.events.append(("C", time.monotonic()))
+                if not self.silent:
+                    os.write(self.fd, bytes([self.connect]))
+            elif c == 0x01:
+                rest = self.read(1029, 3.0)
+                frame = b + rest
+                self.events.append(("frame", frame))
+                blk = frame[1]
+                if blk in self.nak_once and blk not in nakked:
+                    nakked.add(blk)
+                    os.write(self.fd, bytes([NAK]))
+                else:
+                    os.write(self.fd, bytes([ACK]))
+            elif c == EOT:
+                self.events.append(("eot",))
+                if self.eot_answer:
+                    os.write(self.fd, bytes([ACK]))
+
+    def frames(self):
+        return [e[1] for e in self.events if e[0] == "frame"]
 
 
-@unittest.skipUnless(shutil.which("cc"), "no C compiler")
+@unittest.skipUnless(shutil.which("cc") or os.environ.get("OCFS_TEST_EXE"), "no C compiler")
 class IAP(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -137,83 +137,118 @@ class IAP(unittest.TestCase):
         os.close(self.slave)
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def flash(self, text, scale=None, **sim):
-        path = os.path.join(self.dir, "eBoard.hex")
+    def flash(self, text, **board):
+        path = os.path.join(self.dir, "board.hex")
         with open(path, "w") as f:
             f.write(text)
-        board = BootStage(self.master, **sim)
-        board.start()
-        env = dict(os.environ)
-        if scale:
-            env["OCFS_TIMEOUT_SCALE"] = str(scale)
+        b = Board(self.master, **board)
+        b.start()
         start = time.monotonic()
-        r = subprocess.run([self.exe, path, self.tty], env=env, capture_output=True, text=True,
-                           timeout=90)
-        board.stop = True
-        board.join(2)
-        return r, board, time.monotonic() - start
+        r = subprocess.run([self.exe, path, self.tty], capture_output=True, text=True, timeout=90)
+        elapsed = time.monotonic() - start
+        time.sleep(0.2)
+        b.stop = True
+        b.join(2)
+        return r, b, elapsed
 
-    def image(self, n):
-        return bytes((i * 13 + 5) & 0xFF for i in range(n))
-
-    def assert_failed(self, r):
-        self.assertNotEqual(r.returncode, 0)
+    def no_success(self, r):
         for s in SUCCESS_STRINGS:
             self.assertNotIn(s, r.stdout + r.stderr)
 
-    def test_upload(self):
-        img = self.image(5000)
-        r, board, _ = self.flash(hexfile({0x08010000: img}))
+    def check_frames(self, name, frames, image):
+        for n, frame in enumerate(frames):
+            self.assertEqual(len(frame), 1030)
+            want = FRAME_VECTORS.get((name, n))
+            if want:
+                self.assertEqual(frame[:4], hx(want[0]), (name, n))
+                self.assertEqual(frame[1028:], hx(want[1]), (name, n))
+                self.assertEqual(frame[-6:], hx(want[2]), (name, n))
+            # the payload is the image's block, padded with 0xFF
+            block = image[n * 1024:(n + 1) * 1024]
+            self.assertEqual(frame[4:4 + len(block)], block)
+            self.assertEqual(frame[4 + len(block):1028], b"\xff" * (1024 - len(block)))
+            crc = binascii.crc_hqx(frame[4:1028], 0)
+            self.assertEqual(frame[1028:], crc.to_bytes(2, "little"))
+
+    def test_crc_check_value(self):
+        self.assertEqual(binascii.crc_hqx(b"123456789", 0), 0x31C3)
+
+    def test_a_iap16(self):
+        r, b, _ = self.flash(IAP_16_HEX)
         self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("sendFileSuccessful", r.stdout)
         self.assertIn("STM32Write: success", r.stdout)
-        self.assertTrue(board.done)
-        self.assertEqual(board.frames, 5)
-        self.assertEqual(bytes(board.received[:5000]), img)
-        self.assertEqual(bytes(board.received[5000:]), b"\xff" * (5 * 1024 - 5000))
-        self.assertEqual(board.rx[0], STX)          # the first byte sent is a frame, never 'A'
-        self.assertNotIn(b"A", board.rx[:1])
+        self.assertIn("Ready", r.stdout)                     # the banner is shown
+        self.assertEqual(b.rx[:1], b"C")                     # nothing before the connect
+        self.assertEqual(len(b.frames()), 1)
+        self.check_frames("iap-16", b.frames(), bytes(range(16)))
+        self.assertEqual(b.events[-1], ("eot",))
+        self.assertEqual(bytes(b.rx), b"C" + b.frames()[0] + bytes([EOT]))  # nothing else sent
 
-    def test_levelboard_base(self):
-        img = self.image(1024)
-        r, board, _ = self.flash(hexfile({0x08004000: img}))
+    def test_a_iap1500(self):
+        r, b, _ = self.flash(hexfile({0x08010000: IAP_1500}))
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(board.frames, 1)
-        self.assertEqual(bytes(board.received), img)
+        self.assertEqual(len(b.frames()), 2)
+        self.check_frames("iap-1500", b.frames(), IAP_1500)
 
-    def test_block_numbers_wrap(self):
-        img = self.image(300 * 1024)
-        r, board, _ = self.flash(hexfile({0x08010000: img}))
+    def test_a_iap2048(self):
+        r, b, _ = self.flash(hexfile({0x08004000: IAP_2048}))
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(bytes(board.received), img)
+        self.assertEqual(len(b.frames()), 2)
+        self.check_frames("iap-2048", b.frames(), IAP_2048)
+        self.assertNotIn(ord("A"), b.rx[:1])
 
-    def test_nak_is_retried(self):
-        r, board, _ = self.flash(hexfile({0x08010000: self.image(4096)}), nak_frames=(1, 3))
+    def test_block_number_wraps(self):
+        image = bytes((i * 13) & 0xFF for i in range(300 * 1024))
+        r, b, _ = self.flash(hexfile({0x08010000: image}))
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(board.frames, 4)
+        self.assertEqual([f[1] for f in b.frames()], [n & 0xFF for n in range(300)])
+        self.check_frames("big", b.frames(), image)
 
-    def test_board_cancels(self):
-        r, _, _ = self.flash(hexfile({0x08010000: self.image(4096)}), cancel_at=2)
-        self.assert_failed(r)
-        self.assertIn("cancelled", r.stdout)
+    def test_b_nak_once(self):
+        r, b, _ = self.flash(hexfile({0x08010000: IAP_1500}), nak_once=(0,))
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual([f[1] for f in b.frames()], [0, 0, 1])
+        self.assertEqual(b.frames()[0], b.frames()[1])
+        self.assertIn("STM32Write: success", r.stdout)
 
-    def test_no_answer_gives_up_in_time(self):
-        # the full 30 s wait, unscaled: within the specification's 60 s
-        r, board, elapsed = self.flash(hexfile({0x08010000: self.image(64)}), silent=True)
-        self.assert_failed(r)
-        self.assertLess(elapsed, 60)
-        self.assertNotIn(ord("A"), board.rx)
+    def test_c_declined(self):
+        r, b, _ = self.flash(IAP_16_HEX, connect=DECLINE)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("declined", r.stdout)
+        self.assertEqual(b.frames(), [])
+        self.no_success(r)
 
-    def test_board_stops_answering(self):
-        r, _, elapsed = self.flash(hexfile({0x08010000: self.image(8192)}), scale=10, mute_after=2)
-        self.assert_failed(r)
-        self.assertLess(elapsed, 10)
+    def test_d_no_answer(self):
+        r, b, elapsed = self.flash(IAP_16_HEX, silent=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("did not answer", r.stdout)
+        self.no_success(r)
+        cs = [e[1] for e in b.events if e[0] == "C"]
+        self.assertEqual(len(cs), 4)
+        for a, c in zip(cs, cs[1:]):
+            self.assertAlmostEqual(c - a, 5.0, delta=0.6)
+        self.assertLess(elapsed, 30)
+        self.assertEqual(b.frames(), [])
 
-    def test_bad_hex_refused(self):
-        text = hexfile({0x08010000: self.image(32)}).replace(":10", ":11", 1)
-        r, board, _ = self.flash(text)
-        self.assert_failed(r)
+    def test_e_no_eot_answer(self):
+        r, b, _ = self.flash(IAP_16_HEX, eot_answer=False)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("sendFileSuccessful", r.stdout)
+        self.assertNotIn("STM32Write: success", r.stdout)
+
+    def test_bad_checksum_refused(self):
+        r, b, _ = self.flash(IAP_16_HEX.replace("0F78", "0F79"))
+        self.assertNotEqual(r.returncode, 0)
         self.assertIn("refused", r.stdout)
-        self.assertEqual(bytes(board.rx), b"")
+        self.no_success(r)
+        self.assertEqual(bytes(b.rx), b"")
+
+    def test_gap_refused(self):
+        r, b, _ = self.flash(hexfile({0x08010000: b"\x01" * 32, 0x08010100: b"\x02" * 32}))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("gap", r.stdout)
+        self.assertEqual(bytes(b.rx), b"")
 
 
 if __name__ == "__main__":

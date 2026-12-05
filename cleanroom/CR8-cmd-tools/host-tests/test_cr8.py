@@ -152,7 +152,7 @@ class Pwm(unittest.TestCase):
         self.assertEqual(period, 400000)          # 400 us: 2.5 kHz
         self.assertEqual(duty, 200000)            # about 50 % at LEVEL=100
         self.assertEqual(self.pwm.attr(13, "enable"), "0")
-        self.assertEqual(self.ok("get_level", "pc12").stdout, "100\n")
+        self.assertEqual(self.ok("get_level", "pc12").stdout, "42\n")  # 1 x 300 / 7 after set_wc 1 0
 
     def test_pitch_across_range(self):
         self.configure()
@@ -165,11 +165,13 @@ class Pwm(unittest.TestCase):
             self.assertAlmostEqual(played / want, 1.0, delta=0.002, msg="%d Hz" % f)
             self.assertAlmostEqual(duty / period, 0.5, delta=0.01)
 
-    def test_second_config_fails(self):
-        self.configure()
+    def test_second_config_fails_while_on(self):
+        self.configure()                                   # set_level switched the output on
         r = self.run_pwm("config", "pc12", "freq=50000000", "max_level=300")
         self.assertNotIn(r.returncode, (0, 1))
         self.assertIn("EPERM", r.stderr)
+        self.ok("disable_channels", "pc12")                # claimed but off: may be configured again
+        self.ok("config", "pc12", "freq=1000", "max_level=100")
         self.ok("disable", "pc12")
         self.pwm.sync()
         self.assertFalse(os.path.isdir(os.path.join(self.pwm.chip, "pwm13")))
@@ -177,6 +179,75 @@ class Pwm(unittest.TestCase):
             f.write("13")
         self.pwm.sync()
         self.ok("config", "pc12", "freq=50000000", "max_level=300")
+
+    def ticks(self, prescale):
+        """period and duty in ticks of 384 MHz / prescale, from the kernel's nanoseconds as a
+        driver that truncates computes them"""
+        per = int(self.pwm.attr(13, "period"))
+        duty = int(self.pwm.attr(13, "duty_cycle"))
+        tick = 384000000 // prescale
+        return per * tick // 1000000000, duty * tick // 1000000000
+
+    def test_a1_vectors_5_to_9(self):
+        self.ok("disable", "pc12")
+        self.pwm.sync()
+        with open(os.path.join(self.pwm.chip, "export"), "w") as f:
+            f.write("13")
+        self.pwm.sync()
+        # 5: period 7 ticks of 384 MHz, high 2, output on
+        self.ok("config", "pc12", "freq=50000000", "max_level=300", "active_level=1",
+                "accuracy_priority=freq")
+        self.ok("set_level", "pc12", "100")
+        self.assertEqual(self.ticks(1), (7, 2))
+        self.assertEqual(self.pwm.attr(13, "enable"), "1")
+        # 6: 2.5 kHz, 50 % at 64 MHz
+        self.ok("set_prescale", "pc12", "6")
+        self.ok("set_wc", "pc12", "12800", "12800")
+        self.ok("enable_channels", "pc12")
+        self.assertEqual(self.ticks(6), (25600, 12800))
+        self.assertEqual(self.pwm.attr(13, "period"), "400000")
+        # 7: 250 Hz, 50 % at 8 MHz
+        self.ok("set_prescale", "pc12", "48")
+        self.ok("set_wc", "pc12", "16000", "16000")
+        self.assertEqual(self.ticks(48), (32000, 16000))
+        self.assertEqual(self.pwm.attr(13, "period"), "4000000")
+        # 8: config while the output is on fails
+        r = self.run_pwm("config", "pc12", "freq=1000", "max_level=100")
+        self.assertNotEqual(r.returncode, 0)
+        # 9: off; get_level as stock computes it
+        self.ok("disable_channels", "pc12")
+        self.assertEqual(self.pwm.attr(13, "enable"), "0")
+        self.assertEqual(self.ok("get_level", "pc12").stdout, "685714\n")
+
+    def test_config_period_choice(self):
+        # low frequencies: a prescale so the period fits 16 bits
+        self.ok("config", "pc12", "freq=1000", "max_level=100")
+        with open(os.path.join(self.dir, "run", "pc12")) as f:
+            st = dict(l.strip().split("=", 1) for l in f if "=" in l)
+        p = 384000 // 65535 + 1
+        self.assertEqual((st["prescale"], st["config_period"]), (str(p), str(384000000 // p // 1000)))
+        self.ok("disable", "pc12")
+        self.pwm.sync()
+        with open(os.path.join(self.pwm.chip, "export"), "w") as f:
+            f.write("13")
+        self.pwm.sync()
+        self.ok("config", "pc12", "freq=1000000", "max_level=7", "accuracy_priority=levels")
+        with open(os.path.join(self.dir, "run", "pc12")) as f:
+            st = dict(l.strip().split("=", 1) for l in f if "=" in l)
+        self.assertEqual((st["prescale"], st["config_period"]), ("1", str(384 - 384 % 7)))
+
+    def test_levels_and_limits(self):
+        self.ok("config", "pc12", "freq=50000000", "max_level=300")
+        self.assertEqual(self.run_pwm("set_level", "pc12", "301").returncode, 1)
+        self.ok("set_level", "pc12", "1")                  # at least one tick for L > 0
+        self.assertEqual(self.ticks(1)[1], 1)
+        self.ok("set_level", "pc12", "0")                  # steady idle: duty 0
+        self.assertEqual(self.pwm.attr(13, "duty_cycle"), "0")
+        self.ok("set_level", "pc12", "300")                # steady active: duty = period
+        self.assertEqual(self.pwm.attr(13, "duty_cycle"), self.pwm.attr(13, "period"))
+        self.ok("set_prescale", "pc12", "100000")          # clipped to 65535
+        self.assertEqual(self.run_pwm("set_wc", "pc12", "65536", "1").returncode, 1)
+        self.assertEqual(self.run_pwm("config", "pc12", "freq=1", "max_level=65535").returncode, 1)
 
     def test_usage_errors(self):
         for args in ((), ("bogus", "pc12"), ("config", "pc12"), ("config", "pc12", "freq=x", "max_level=3"),

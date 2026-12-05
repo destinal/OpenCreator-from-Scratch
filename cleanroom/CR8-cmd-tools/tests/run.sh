@@ -17,19 +17,19 @@
 # Afterwards the test picture is left on screen for a screenshot (scribbler) to compare; a
 # running touchscreen UI is paused (SIGSTOP) during the test and resumed at the end, so
 # OCFS_TEST_HOLD=<seconds> keeps the picture up that long before resuming it.
-# Buzzer (CR8's vectors and Kalico's C5_BUZZER sequence):
-#   pwm-config     disable, config pc12 freq=50000000 max_level=300 active_level=1
-#                  accuracy_priority=freq, set_level 100, set_prescale 6: all exit 0
-#   pwm-2500hz     set_wc 12800 12800 + enable_channels: the kernel's pwm13 has period 400000 ns,
-#                  duty 200000 ns, enabled; it sounds for 2 s (main measures 2.5 kHz through the
-#                  emulator's sound); then set_wc 1 0 + disable_channels: output off
-#   pwm-440hz      set_prescale 48, set_wc 9091 9091 (Kalico's counts for 440 Hz): period
-#                  2272750 ns +- 1 %, sounds 1 s, then off and prescale 6 again
-#   pwm-reconfig   a second config without disable fails (non-zero, not 1); disable then config works
+# Buzzer (amendment A1's vectors 5-9 and Kalico's C5_BUZZER; periods read back from the
+# kernel's pwm13 in ns, ticks of 384 MHz / prescale):
+#   pwm-v5         disable; config pc12 freq=50000000 max_level=300 active_level=1
+#                  accuracy_priority=freq; set_level 100: output on, period 7 ticks (19 ns), high 2
+#   pwm-v6         set_prescale 6, set_wc 12800 12800, enable_channels: 2.5 kHz 50 % (400000 /
+#                  200000 ns); it sounds 2 s (main measures 2.5 kHz through the emulator's sound)
+#   pwm-v7         set_prescale 48, set_wc 16000 16000: 250 Hz 50 % (4000000 / 2000000 ns), 1 s
+#   pwm-v8         config pc12 freq=1000 max_level=100 without disable: non-zero exit
+#   pwm-v9         disable_channels: output off; get_level prints 685714 (stock's formula)
+#   pwm-reconfig   claimed but off: config works; disable then config works
 #   pwm-usage      a bad command exits 1
 #   pwm-kalico     C5_BUZZER FREQUENCY=2500 DURATION=500 through Moonraker gets a result (skipped
-#                  when Moonraker does not answer)
-
+#                  when Klipper is not ready)
 T=/tmp/ocfs-test-cr8.$$
 mkdir -p "$T"
 # the touchscreen UI would draw over the test pictures: pause it while testing
@@ -100,31 +100,34 @@ CH=/sys/class/pwm
 chan_dir() { for c in $CH/pwmchip*; do [ -d "$c/pwm13" ] && { echo "$c/pwm13"; return; }; done; }
 kalico_had=0; [ -f /run/cmd_pwm/$P ] && kalico_had=1
 
-ok=0
-for args in "disable $P" "config $P freq=50000000 max_level=300 active_level=1 accuracy_priority=freq" \
-            "set_level $P 100" "set_prescale $P 6"; do
-    cmd_pwm $args || { ok=1; echo "  cmd_pwm $args failed"; }
-done
-result pwm-config $ok
-
+attr() { cat "$d/$1" 2>/dev/null; }
+cmd_pwm disable $P
+cmd_pwm config $P freq=50000000 max_level=300 active_level=1 accuracy_priority=freq &&
+    cmd_pwm set_level $P 100; rc=$?
 d=$(chan_dir)
-cmd_pwm set_wc $P 12800 12800 && cmd_pwm enable_channels $P; rc=$?
-per=$(cat "$d/period" 2>/dev/null); duty=$(cat "$d/duty_cycle" 2>/dev/null); en=$(cat "$d/enable" 2>/dev/null)
+[ $rc = 0 ] && [ "$(attr period)" = 19 ] && [ "$(attr duty_cycle)" = 6 ] && [ "$(attr enable)" = 1 ]
+result pwm-v5 $? "exit $rc; period $(attr period) ns, duty $(attr duty_cycle) ns, enable $(attr enable)"
+
+cmd_pwm set_prescale $P 6 && cmd_pwm set_wc $P 12800 12800 && cmd_pwm enable_channels $P; rc=$?
+per=$(attr period); duty=$(attr duty_cycle); en=$(attr enable)
 sleep 2
-cmd_pwm set_wc $P 1 0 && cmd_pwm disable_channels $P; rc2=$?
-off=$(cat "$d/enable" 2>/dev/null)
-[ $rc = 0 ] && [ $rc2 = 0 ] && [ "$per" = 400000 ] && [ "$duty" = 200000 ] && [ "$en" = 1 ] && [ "$off" = 0 ]
-result pwm-2500hz $? "period $per ns, duty $duty ns, enable $en then $off"
+[ $rc = 0 ] && [ "$per" = 400000 ] && [ "$duty" = 200000 ] && [ "$en" = 1 ]
+result pwm-v6 $? "period $per ns, duty $duty ns, enable $en"
 
-cmd_pwm set_prescale $P 48 && cmd_pwm set_wc $P 9091 9091 && cmd_pwm enable_channels $P; rc=$?
-per=$(cat "$d/period" 2>/dev/null)
+cmd_pwm set_prescale $P 48 && cmd_pwm set_wc $P 16000 16000; rc=$?
+per=$(attr period); duty=$(attr duty_cycle)
 sleep 1
-cmd_pwm set_wc $P 1 0; cmd_pwm disable_channels $P; cmd_pwm set_prescale $P 6
-[ $rc = 0 ] && [ "${per:-0}" -ge 2250000 ] && [ "${per:-0}" -le 2295000 ]; result pwm-440hz $? "period $per ns"
+[ $rc = 0 ] && [ "$per" = 4000000 ] && [ "$duty" = 2000000 ]; result pwm-v7 $? "period $per ns, duty $duty ns"
 
-cmd_pwm config $P freq=50000000 max_level=300 2> "$T/err"; rc=$?
+cmd_pwm config $P freq=1000 max_level=100 2> "$T/err"; rc=$?
+[ $rc != 0 ]; result pwm-v8 $? "exit $rc: $(cat "$T/err")"
+
+cmd_pwm disable_channels $P; rc=$?; lvl=$(cmd_pwm get_level $P)
+[ $rc = 0 ] && [ "$(attr enable)" = 0 ] && [ "$lvl" = 685714 ]; result pwm-v9 $? "enable $(attr enable), get_level $lvl"
+
+cmd_pwm config $P freq=1000 max_level=100; rc=$?
 cmd_pwm disable $P && cmd_pwm config $P freq=50000000 max_level=300; rc2=$?
-[ $rc != 0 ] && [ $rc != 1 ] && [ $rc2 = 0 ]; result pwm-reconfig $? "second config exit $rc ($(cat "$T/err")), after disable exit $rc2"
+[ $rc = 0 ] && [ $rc2 = 0 ]; result pwm-reconfig $? "config while off exit $rc, after disable exit $rc2"
 cmd_pwm disable $P
 
 cmd_pwm no_such_command $P 2>/dev/null; rc=$?
@@ -132,7 +135,8 @@ cmd_pwm no_such_command $P 2>/dev/null; rc=$?
 
 if [ $kalico_had = 1 ]; then  # leave the channel as Kalico configured it
     cmd_pwm config $P freq=50000000 max_level=300 active_level=1 accuracy_priority=freq &&
-        cmd_pwm set_level $P 100 && cmd_pwm set_prescale $P 6
+        cmd_pwm set_level $P 100 && cmd_pwm set_prescale $P 6 && cmd_pwm set_wc $P 1 0 &&
+        cmd_pwm disable_channels $P
 fi
 
 if curl -s -m 5 "$MR/printer/info" | grep -q '"state": *"ready"'; then

@@ -8,7 +8,7 @@ program. I worked only from the material below.
 
 ## Specification
 
-- `cleanroom/CR8-cmd-tools.md` at OCFS commit af2ab17, and `cleanroom/README.md` at f4033db.
+- `cleanroom/CR8-cmd-tools.md` at OCFS commit af2ab17, amended at 99d9404 (A1), and `cleanroom/README.md` at f4033db.
 - `cleanroom/QUESTIONS.md`: Q2 (`enable_channels`/`disable_channels`, the 384 MHz / prescale
   clock, UNVERIFIED) and Q3 (libjpeg comes from the rootfs build).
 
@@ -35,3 +35,10 @@ program. I worked only from the material below.
 - `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
   contract main relayed from the rootfs job). The dirty room compares the results with the
   originals; I get only pass or fail.
+
+## Amendment A1 (2026-12-04)
+
+- `cleanroom/CR8-cmd-tools.md` amendment A1 at OCFS commit 99d9404. It verifies the tick
+  clock, and sets `config`'s period choice, `set_level`, `set_prescale` clipping, `set_wc`
+  limits, when `config` is refused, `get_level`'s formula, and vectors 5-9 (in `host-tests/`
+  and `tests/run.sh`). I read nothing else for it.

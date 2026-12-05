@@ -14,10 +14,13 @@
  *   cmd_pwm disable <pin>              output off, channel released
  *   cmd_pwm -h | --help
  *
- * Works through the kernel's PWM class (/sys/class/pwm/pwmchipN/pwmM). Counts are ticks of
- * a clock of 384 MHz / prescale (UNVERIFIED: worked out from Kalico's figures, 64 MHz at
- * prescale 6 and 8 MHz at prescale 48; QUESTIONS.md Q2) and are turned into nanoseconds for
- * the kernel. The claimed state lives in /run/cmd_pwm/<pin> so invocations agree.
+ * Behaviour as amendment A1 of the specification describes the stock channel: counts are
+ * ticks of 384 MHz / prescale (verified); config's freq is the output frequency (period
+ * floor(384 MHz / freq) at prescale 1, or a larger prescale when that does not fit 16 bits);
+ * set_level switches the output on; config fails while the output is on. Works through the
+ * kernel's PWM class (/sys/class/pwm/pwmchipN/pwmM): counts are turned into nanoseconds,
+ * rounded up so a kernel that truncates gets the same tick counts. The claimed state lives in
+ * /run/cmd_pwm/<pin> so invocations agree.
  * Exit 0 on success, 1 on a usage error, 2 on a driver or state error (message on stderr).
  *
  * Environment (for tests): OCFS_PWM_SYSFS (default /sys/class/pwm), OCFS_PWM_STATE
@@ -47,6 +50,7 @@ struct state {
 	char priority[16];
 	unsigned prescale;
 	unsigned long high, low;
+	unsigned long config_period; /* the period config chose, in ticks */
 	int enabled;
 };
 
@@ -236,7 +240,7 @@ static void do_unexport(int ch)
 
 static unsigned long long ticks_ns(unsigned long long ticks, unsigned prescale)
 {
-	return (ticks * prescale * 1000000000ull + BASE_CLOCK / 2) / BASE_CLOCK;
+	return (ticks * prescale * 1000000000ull + BASE_CLOCK - 1) / BASE_CLOCK;
 }
 
 /* Program period and duty from the counts; the kernel wants duty <= period at every step. */
@@ -256,13 +260,10 @@ static int apply(int ch, const struct state *s)
 
 	unsigned long long period = ticks_ns(total, s->prescale);
 	unsigned long long duty = ticks_ns(s->high, s->prescale);
-	/* a constant level (all high or all low) keeps a period the driver can take */
-	if (s->low == 0 || s->high == 0 || period < 1000) {
-		if (s->low == 0 || s->high == 0) {
-			period = cur_period >= 1000 ? cur_period : 1000000;
-			duty = s->low == 0 ? period : 0;
-		} else
-			return error("waveform of %llu ns is too short", period);
+	/* a steady level (no low or no high time): a period the driver surely takes, no edges */
+	if (s->low == 0 || s->high == 0) {
+		period = cur_period >= 1000 ? cur_period : 1000000;
+		duty = s->low == 0 ? period : 0;
 	}
 	if (period >= cur_duty) {
 		if (set_attr(ch, "period", period) || set_attr(ch, "duty_cycle", duty))
@@ -294,6 +295,7 @@ static int load(struct state *s)
 		else if (!strcmp(key, "high")) s->high = strtoul(val, NULL, 10);
 		else if (!strcmp(key, "low")) s->low = strtoul(val, NULL, 10);
 		else if (!strcmp(key, "enabled")) s->enabled = atoi(val);
+		else if (!strcmp(key, "config_period")) s->config_period = strtoul(val, NULL, 10);
 	}
 	fclose(f);
 	if (!s->prescale)
@@ -309,9 +311,9 @@ static int save(const struct state *s)
 	if (!f)
 		return error("cannot write %s: %s", tmp, strerror(errno));
 	fprintf(f, "freq=%llu\nmax_level=%u\nlevel=%u\nactive_level=%d\naccuracy_priority=%s\n"
-		   "prescale=%u\nhigh=%lu\nlow=%lu\nenabled=%d\n",
+		   "prescale=%u\nhigh=%lu\nlow=%lu\nconfig_period=%lu\nenabled=%d\n",
 		s->freq, s->max_level, s->level, s->active_level, s->priority[0] ? s->priority : "freq",
-		s->prescale, s->high, s->low, s->enabled);
+		s->prescale, s->high, s->low, s->config_period, s->enabled);
 	if (fclose(f) != 0 || rename(tmp, statefile) < 0)
 		return error("cannot write %s: %s", statefile, strerror(errno));
 	return 0;
@@ -366,8 +368,8 @@ int main(int argc, char **argv)
 				if (parse_uint(v, 1000000000ull, &freq) || !freq)
 					return usage_error("bad freq %s", v);
 			} else if (k == 9 && !strncmp(argv[i], "max_level", 9)) {
-				if (parse_uint(v, 0xFFFFFFFFull, &max_level) || !max_level)
-					return usage_error("bad max_level %s", v);
+				if (parse_uint(v, 65534, &max_level) || !max_level)
+					return usage_error("bad max_level %s (1..65534)", v);
 			} else if (k == 12 && !strncmp(argv[i], "active_level", 12)) {
 				if (parse_uint(v, 1, &active))
 					return usage_error("bad active_level %s", v);
@@ -383,11 +385,15 @@ int main(int argc, char **argv)
 	} else if (!strcmp(cmd, "set_level") || !strcmp(cmd, "set_prescale")) {
 		if (parse_uint(argv[3], 0xFFFFFFFFull, &a))
 			return usage_error("bad number %s", argv[3]);
-		if (!strcmp(cmd, "set_prescale") && (a < 1 || a > 65536))
-			return usage_error("prescale must be 1..65536");
+		if (!strcmp(cmd, "set_prescale")) {
+			if (a < 1)
+				return usage_error("prescale must be 1..65535");
+			if (a > 65535)
+				a = 65535; /* larger is clipped */
+		}
 	} else if (!strcmp(cmd, "set_wc")) {
-		if (parse_uint(argv[3], 0xFFFFFFFFull, &a) || parse_uint(argv[4], 0xFFFFFFFFull, &b))
-			return usage_error("bad counts %s %s", argv[3], argv[4]);
+		if (parse_uint(argv[3], 65535, &a) || parse_uint(argv[4], 65535, &b))
+			return usage_error("bad counts %s %s (16 bits each)", argv[3], argv[4]);
 		if (a + b == 0)
 			return usage_error("high + low must not be 0");
 	}
@@ -418,8 +424,17 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	if (!strcmp(cmd, "config")) {
-		if (claimed)
-			return error("%s is already configured (EPERM): disable it first", pin);
+		if (claimed && s.enabled)
+			return error("%s: the output is on (EPERM): disable_channels or disable it first", pin);
+		unsigned long long period = BASE_CLOCK / freq, p = 1;
+		if (period > 65535) {
+			p = period / 65535 + 1;
+			period = BASE_CLOCK / p / freq;
+		}
+		if (p > 65535 || period == 0)
+			return usage_error("freq=%llu cannot be made from 384 MHz", freq);
+		if (!strcmp(priority, "levels") && period >= max_level)
+			period -= period % max_level;
 		if ((rc = do_export(ch)))
 			return rc;
 		memset(&s, 0, sizeof(s));
@@ -427,8 +442,9 @@ int main(int argc, char **argv)
 		s.max_level = (unsigned)max_level;
 		s.active_level = (int)active;
 		snprintf(s.priority, sizeof(s.priority), "%.15s", priority);
-		unsigned long long p = (BASE_CLOCK + freq / 2) / freq;
-		s.prescale = (unsigned)(p < 1 ? 1 : p > 65536 ? 65536 : p);
+		s.prescale = (unsigned)p;
+		s.config_period = (unsigned long)period;
+		s.low = s.config_period; /* idle until set_level or set_wc */
 		char path[600];
 		attr_path(path, sizeof(path), ch, "enable");
 		write_text(path, "0");
@@ -442,15 +458,25 @@ int main(int argc, char **argv)
 	if (!claimed)
 		return error("%s is not configured: run cmd_pwm config first", pin);
 	if (!strcmp(cmd, "get_level")) {
-		printf("%u\n", s.level);
+		/* as stock computes it: high count x max_level / the period config chose */
+		printf("%llu\n", s.config_period ? (unsigned long long)s.high * s.max_level / s.config_period : 0ull);
 		return 0;
 	}
 	if (!strcmp(cmd, "set_level")) {
 		if (a > s.max_level)
 			return usage_error("level %llu is above max_level %u", a, s.max_level);
 		s.level = (unsigned)a;
-		s.high = s.level;
-		s.low = s.max_level - s.level;
+		s.high = (unsigned long)((unsigned long long)a * s.config_period / s.max_level);
+		if (a > 0 && s.high == 0)
+			s.high = 1;
+		if (a == s.max_level)
+			s.high = s.config_period; /* steadily active */
+		s.low = s.config_period - s.high;
+		/* set_level switches the output on */
+		if ((rc = apply(ch, &s)) || (rc = set_attr(ch, "enable", 1)))
+			return rc;
+		s.enabled = 1;
+		return save(&s);
 	} else if (!strcmp(cmd, "set_wc")) {
 		s.high = (unsigned long)a;
 		s.low = (unsigned long)b;

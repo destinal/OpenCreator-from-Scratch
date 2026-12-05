@@ -8,7 +8,7 @@ FlashForge program. I worked only from the material below.
 
 ## Specification
 
-- `cleanroom/CR4-iap.md` at OCFS commit af2ab17, and `cleanroom/README.md` at f4033db.
+- `cleanroom/CR4-iap.md` at OCFS commit af2ab17, amended at 99d9404 (A1), and `cleanroom/README.md` at f4033db.
 - Answers to my questions, recorded in `cleanroom/QUESTIONS.md` (Q4).
 
 ## Other material read
@@ -18,10 +18,9 @@ FlashForge program. I worked only from the material below.
   `config-docs/CREATOR5_MCU_WAKE.md` (the boot stage, the `A` release, the link settings).
 - Kalico (GPL-3.0) at d949eb53: `klippy/extras/c5_mcu_flash.py` (listed only; it puts the boards
   in their boot stage and does not touch the upload).
-- General knowledge of the public XMODEM / XMODEM-1K protocol and CRC-16/XMODEM (poly 0x1021,
-  init 0).
+- General knowledge of CRC-16/XMODEM (poly 0x1021, init 0).
 
-The wire format is UNVERIFIED (Q4). No recorded exchange with a board exists yet.
+The first version followed Q4 (XMODEM-1K). It was replaced as described below.
 
 ## Tests
 
@@ -30,3 +29,9 @@ The wire format is UNVERIFIED (Q4). No recorded exchange with a board exists yet
 - `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
   contract main relayed from the rootfs job). The dirty room compares the results with the
   originals; I get only pass or fail.
+
+## Amendment A1 (2026-12-04)
+
+- I reimplemented CR4 from `cleanroom/CR4-iap.md` amendment A1 at OCFS commit 99d9404: the link,
+  the session, the frame layout, the image rules and the vectors (frames and exchanges A-E,
+  in `host-tests/`). The XMODEM-1K version (from Q4) is gone. I read nothing else for it.

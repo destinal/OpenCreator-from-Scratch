@@ -3,8 +3,8 @@
 # CR4 on the target (BusyBox ash), destructive (DESTRUCTIVE): flashes the eBoard, heaterBoard
 # and levelBoard (emulated in scribbler) through OpenCreator's own oc-mcu-flash, which puts
 # them in their boot stage (C5_MCU_BOOTLOADER) and runs our IAPCommand.
-# UNVERIFIED wire format (QUESTIONS.md Q4): until the dirty room's vectors and an emulated
-# boot stage exist, a failure of oc-mcu-flash here is expected and says so.
+# The upload follows amendment A1 (8N1, 1030-byte frames); scribbler's boot stage must model
+# the upload for oc-mcu-flash to pass (A1 says it does not yet: then this fails, and says so).
 #
 #   refuse-bad-hex   IAPCommand with a HEX file whose checksum is wrong: non-zero exit within
 #                    2 s, "refused", none of the success strings, nothing sent to the board

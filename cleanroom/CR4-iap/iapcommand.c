@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: MIT
 /*
  * IAPCommand: flash the Creator 5's eBoard, heaterBoard or levelBoard through the boot stage
- * resident in each chip. OCFS clean-room part CR4 (cleanroom/CR4-iap.md).
+ * resident in each chip. OCFS clean-room part CR4 (cleanroom/CR4-iap.md, amendment A1).
  *
- *   IAPCommand [-verbose] HEXFILE TTY [BAUD]          (BAUD default 115200; 8E1)
+ *   IAPCommand [-verbose] HEXFILE [TTY [BAUD]]       (defaults /dev/ttyS5, 115200; 8N1)
  *
- * UNVERIFIED: the wire format below is the dirty room's expectation and the owner's
- * decision (cleanroom/QUESTIONS.md Q4), not yet a recorded exchange with a board:
- * XMODEM-1K. The board sends 'C'; each frame is STX, block number (from 1, mod 256), its
- * complement, 1024 bytes, CRC-16/XMODEM (poly 0x1021, init 0) high byte first. The payload is
- * the HEX file's image from its lowest address, the last frame padded with 0xFF. ACK takes
- * the next frame, NAK (or 'C') repeats it, up to 10 times; CAN aborts. EOT ends the transfer.
- * The program never sends 'A' (that would release the board into its application).
+ * Session (A1): wait 1 s; show what the board sends (its banner) until it pauses; send 'C'
+ * and expect 0x06 (0x07: the board declines, exit 0 without a success string), 4 attempts;
+ * then one 1030-byte frame per 1 KiB block: 0x01, block number (low 8 bits), valid length
+ * (16 bits, little-endian), 1024 data bytes padded with 0xFF, CRC-16/XMODEM of the 1024 bytes
+ * (little-endian). 0x06 takes the next frame; anything else or nothing sends it again, up to
+ * 3 waits. Then "sendFileSuccessful", EOT, and "STM32Write: success" if the board answers
+ * 0x06. Exit 0 once every frame was acknowledged. No GPIO; never sends 'A'.
  *
- * Prints a line with "STM32Write: success" and exits 0 once the board acknowledged every
- * frame and the EOT; otherwise prints the reason, exits 1, and prints none of the strings the
- * callers look for. Gives up within 60 s when the board does not answer.
+ * The HEX file is checked before the port is opened: a bad record or a gap in the image (the
+ * frames carry no address) is refused.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -26,17 +25,16 @@
 #include "ihex.h"
 #include "serial.h"
 
-#define SOH_1K 0x02 /* STX */
+#define FRAME_START 0x01
 #define EOT 0x04
 #define ACK 0x06
-#define NAK 0x15
-#define CAN 0x18
-#define CRC_REQ 'C'
-#define FRAME 1024
-#define RETRIES 10
-#define WAIT_C_MS 30000   /* for the board's first 'C' */
-#define REPLY_MS 5000     /* for the answer to one frame */
-#define STALL_MS 20000    /* no progress at all for this long: give up */
+#define DECLINE 0x07
+#define CONNECT 'C'
+#define BLOCK 1024
+#define FRAME (4 + BLOCK + 2)
+#define CONNECT_TRIES 4
+#define FRAME_WAITS 3
+#define REPLY_MS 5000
 
 static int verbose;
 
@@ -62,92 +60,44 @@ static uint16_t crc16_xmodem(const uint8_t *p, size_t n)
 	return crc;
 }
 
-static int wait_for_c(int fd)
+/* Show the board's banner: up to 3 s for the first byte, then until 20 ms of silence. */
+static void drain(int fd)
 {
-	long long end = monotonic_ms() + scaled_ms(WAIT_C_MS);
-	uint8_t buf[64];
-	for (;;) {
-		long long left = end - monotonic_ms();
-		if (left <= 0)
-			return -1;
-		int n = serial_read(fd, buf, sizeof(buf), (int)left);
+	uint8_t buf[256];
+	int n = serial_read(fd, buf, sizeof(buf), scaled_ms(3000));
+	if (n <= 0)
+		return;
+	fputs("IAPCommand: board: ", stdout);
+	do {
 		for (int i = 0; i < n; i++) {
-			if (buf[i] == CRC_REQ)
-				return 0;
-			if (verbose)
-				msg("board says 0x%02x ('%c')", buf[i], buf[i] >= 32 && buf[i] < 127 ? buf[i] : '.');
+			uint8_t c = buf[i];
+			if (c >= 32 && c < 127)
+				putchar(c);
+			else if (c != '\r' && c != '\n')
+				printf("<%02x>", c);
 		}
-	}
+		n = serial_read(fd, buf, sizeof(buf), 20);
+	} while (n > 0);
+	putchar('\n');
+	fflush(stdout);
 }
 
-/*
- * The board's answer to what we just sent: ACK, NAK, CAN, or -1 for none in time. Before the
- * first frame is acknowledged, a repeated 'C' means the board did not take it: a NAK.
- */
-static int first_frame = 1;
-
+/* One byte from the board within REPLY_MS, or -1. */
 static int reply(int fd)
 {
 	uint8_t b;
-	long long end = monotonic_ms() + scaled_ms(REPLY_MS);
-	for (;;) {
-		long long left = end - monotonic_ms();
-		if (left <= 0)
-			return -1;
-		if (serial_read(fd, &b, 1, (int)left) != 1)
-			continue;
-		if (b == ACK || b == NAK || b == CAN)
-			return b;
-		if (b == CRC_REQ && first_frame)
-			return NAK; /* the board is still asking: send again */
-		/* anything else is noise: keep waiting */
-	}
-}
-
-static void cancel(int fd)
-{
-	uint8_t c[3] = {CAN, CAN, CAN};
-	serial_write(fd, c, sizeof(c));
-	serial_drain(fd);
-}
-
-static int send_and_wait(int fd, const uint8_t *buf, size_t len, const char *what, long long *progress)
-{
-	for (int t = 0; t <= RETRIES; t++) {
-		if (monotonic_ms() - *progress > scaled_ms(STALL_MS)) {
-			msg("no answer from the board for %d s (%s)", STALL_MS / 1000, what);
-			return -1;
-		}
-		if (serial_write(fd, buf, len) < 0) {
-			msg("write error: %s", strerror(errno));
-			return -1;
-		}
-		int r = reply(fd);
-		if (r == ACK) {
-			first_frame = 0;
-			*progress = monotonic_ms();
-			return 0;
-		}
-		if (r == CAN) {
-			msg("the board cancelled the transfer (%s)", what);
-			return -2;
-		}
-		if (verbose)
-			msg("%s: %s, sending again", what, r == NAK ? "NAK" : "no answer");
-	}
-	msg("%s: no ACK after %d tries", what, RETRIES + 1);
-	return -1;
+	return serial_read_all(fd, &b, 1, scaled_ms(REPLY_MS)) == 0 ? b : -1;
 }
 
 static void usage(void)
 {
-	fprintf(stderr, "usage: IAPCommand [-verbose] HEXFILE TTY [BAUD]\n");
+	fprintf(stderr, "usage: IAPCommand [-verbose] HEXFILE [TTY [BAUD]]\n");
 	exit(2);
 }
 
 int main(int argc, char **argv)
 {
-	const char *args[3] = {NULL, NULL, "115200"};
+	const char *args[3] = {NULL, "/dev/ttyS5", "115200"};
 	int nargs = 0;
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-verbose") || !strcmp(argv[i], "--verbose"))
@@ -159,7 +109,7 @@ int main(int argc, char **argv)
 		else
 			usage();
 	}
-	if (nargs < 2)
+	if (nargs < 1)
 		usage();
 	char *endp;
 	unsigned long baud = strtoul(args[2], &endp, 10);
@@ -167,59 +117,96 @@ int main(int argc, char **argv)
 		usage();
 	setvbuf(stdout, NULL, _IOLBF, 0);
 
+	/* the file, checked before the port is touched */
 	struct ihex_image img;
 	char err[256];
 	if (ihex_load(args[0], &img, err, sizeof(err)) < 0) {
 		msg("refused: %s", err);
 		return 1;
 	}
-	unsigned frames = (img.size + FRAME - 1) / FRAME;
-	msg("%s: %u bytes at 0x%08x, %u frames", args[0], img.size, img.base, frames);
+	for (uint32_t i = 0; i < img.size; i++)
+		if (!img.used[i]) {
+			msg("refused: %s has a gap at 0x%08x; the board takes only a contiguous image",
+			    args[0], img.base + i);
+			ihex_free(&img);
+			return 1;
+		}
+	unsigned frames = (img.size + BLOCK - 1) / BLOCK;
+	msg("%s: %u bytes from 0x%08x, %u frames", args[0], img.size, img.base, frames);
 
-	int fd = serial_open(args[1], (unsigned)baud, 'E');
+	int fd = serial_open(args[1], (unsigned)baud, 'N');
 	if (fd < 0) {
 		msg("cannot open %s: %s", args[1], strerror(errno));
 		ihex_free(&img);
 		return 1;
 	}
-	msg("waiting for the board's boot stage on %s", args[1]);
-	if (wait_for_c(fd) < 0) {
-		msg("no transfer request from the board within %d s", WAIT_C_MS / 1000);
+	sleep_ms(scaled_ms(1000));
+	drain(fd);
+
+	/* connect */
+	int r = -1;
+	for (int t = 1; t <= CONNECT_TRIES; t++) {
+		uint8_t c = CONNECT;
+		serial_flush_input(fd);
+		serial_write(fd, &c, 1);
+		r = reply(fd);
+		if (r == ACK || r == DECLINE)
+			break;
+		if (verbose)
+			msg(r < 0 ? "connect %d: no answer" : "connect %d: answer 0x%02x", t, r);
+	}
+	if (r == DECLINE) {
+		msg("the board declined the upload; nothing written");
+		ihex_free(&img);
+		return 0;
+	}
+	if (r != ACK) {
+		msg("the board did not answer (%d tries)", CONNECT_TRIES);
 		ihex_free(&img);
 		return 1;
 	}
 
-	uint8_t frame[3 + FRAME + 2];
-	long long progress = monotonic_ms();
-	int rc = 0;
-	for (unsigned i = 0; i < frames && rc == 0; i++) {
-		uint32_t off = i * FRAME;
-		uint32_t n = img.size - off < FRAME ? img.size - off : FRAME;
-		frame[0] = SOH_1K;
-		frame[1] = (uint8_t)(i + 1);
-		frame[2] = (uint8_t)~(i + 1);
-		memset(frame + 3, 0xFF, FRAME);
-		memcpy(frame + 3, img.data + off, n);
-		uint16_t crc = crc16_xmodem(frame + 3, FRAME);
-		frame[3 + FRAME] = (uint8_t)(crc >> 8);
-		frame[4 + FRAME] = (uint8_t)crc;
-		char what[32];
-		snprintf(what, sizeof(what), "frame %u of %u", i + 1, frames);
-		rc = send_and_wait(fd, frame, sizeof(frame), what, &progress);
-		if (verbose && rc == 0)
-			msg("%s sent", what);
-	}
-	if (rc == 0) {
-		uint8_t e = EOT;
-		rc = send_and_wait(fd, &e, 1, "end of transfer", &progress);
+	/* frames */
+	uint8_t frame[FRAME];
+	for (unsigned i = 0; i < frames; i++) {
+		uint32_t off = i * BLOCK;
+		uint32_t n = img.size - off < BLOCK ? img.size - off : BLOCK;
+		frame[0] = FRAME_START;
+		frame[1] = (uint8_t)i;
+		frame[2] = (uint8_t)n;
+		frame[3] = (uint8_t)(n >> 8);
+		memset(frame + 4, 0xFF, BLOCK);
+		memcpy(frame + 4, img.data + off, n);
+		uint16_t crc = crc16_xmodem(frame + 4, BLOCK);
+		frame[4 + BLOCK] = (uint8_t)crc;
+		frame[5 + BLOCK] = (uint8_t)(crc >> 8);
+		int ok = 0;
+		for (int w = 1; w <= FRAME_WAITS && !ok; w++) {
+			if (serial_write(fd, frame, sizeof(frame)) < 0) {
+				msg("write error: %s", strerror(errno));
+				break;
+			}
+			r = reply(fd);
+			ok = r == ACK;
+			if (!ok && verbose)
+				msg(r < 0 ? "frame %u: no answer" : "frame %u: answer 0x%02x", i, r);
+		}
+		if (!ok) {
+			msg("frame %u of %u not acknowledged; giving up", i + 1, frames);
+			ihex_free(&img);
+			return 1;
+		}
+		if (verbose)
+			msg("frame %u of %u acknowledged", i + 1, frames);
 	}
 	ihex_free(&img);
-	if (rc != 0) {
-		if (rc == -1)
-			cancel(fd);
-		msg("flashing failed; the board stays in its boot stage");
-		return 1;
-	}
-	msg("STM32Write: success (%u frames)", frames);
+
+	msg("sendFileSuccessful (%u frames)", frames);
+	uint8_t e = EOT;
+	serial_write(fd, &e, 1);
+	if (reply(fd) == ACK)
+		msg("STM32Write: success");
+	else
+		msg("no answer to the end of transfer (the frames were all acknowledged)");
 	return 0;
 }
