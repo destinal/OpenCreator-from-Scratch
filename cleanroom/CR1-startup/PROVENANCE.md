@@ -30,3 +30,26 @@ FlashForge program. I worked only from the material below.
 - `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
   contract main relayed from the rootfs job). The dirty room compares the results with the
   originals; I get only pass or fail.
+
+## Amendment A1: `ocfs-ask-model` (2026-12-05)
+
+Implementer: the OCFS clean-room agent (an AI model working for the project), 2026-12-05.
+Nothing from FlashForge was read for this work either: A1 is a design of OCFS's own, and
+FlashForge's printer asks no such question.
+
+- Read: `cleanroom/CR1-startup.md` at OCFS commit 9e75464 (amendment A1), and
+  `cleanroom/README.md` and `cleanroom/QUESTIONS.md` at the same commit; my own earlier
+  `ask-model/ocfs-ask-model.c`, host tests, `tests/run.sh` and `Makefile`; to see how the
+  part is built, the lines of OCFS's top `README.md` and `build.sh` that name `cleanroom/`.
+- General Linux documentation: the input event interface (`linux/input.h`: `struct
+  input_event`, `EV_KEY`/`BTN_TOUCH`, `EV_ABS`/`ABS_MT_TRACKING_ID`, `EVIOCGBIT`) and the
+  frame buffer (`linux/fb.h`), as before.
+- Not read: the sources A1 cites for its reasons (opencreator-fs's `driver.sh` beyond what
+  I had read on 2026-12-04, GrumpyScreen, scribbler's touch emulation). A1's rules did not
+  need them, and the implementation reads no touch position at all.
+- Written: `ask-model/ocfs-ask-model.c` changed to A1 (the pictures' wording and layout,
+  the colours and the 5x7 font are mine); `host-tests/test_cr1_ask_model.py` (vectors
+  M1-M17, side by side in real time) replaces the old prompt tests in `test_cr1.py`;
+  `tests/run.sh`'s `model-prompt` follows A1 (taps paced by the program's stderr lines).
+- Questions: Q15 in `cleanroom/QUESTIONS.md` (three cases A1 does not state, with what the
+  implementation does meanwhile).

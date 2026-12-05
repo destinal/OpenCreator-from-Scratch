@@ -20,8 +20,10 @@
 # Model (install-app-startup.sh and ocfs-ask-model, sandboxed):
 #   model-kept     an existing MACHINE= line is kept, no prompt
 #   model-file     /usr/data/ocfs-machine is used, no prompt
-#   model-prompt   no model known: ocfs-ask-model answers from touch events (a tap on the
-#                  right-hand button, a tap to confirm) -> Creator5Pro, saved to /usr/data/ocfs-machine
+#   model-prompt   no model known: ocfs-ask-model (amendment A1) answers from touch events (a
+#                  tap while it offers Creator 5 Pro, a tap on the confirmation page; no
+#                  positions) -> Creator5Pro, saved to /usr/data/ocfs-machine, and its stderr
+#                  said "offering Creator5Pro", "confirm Creator5Pro", "chosen Creator5Pro"
 # OCFS_TEST_SCREEN=1: model-prompt uses the real /dev/fb0 and touch screen instead of
 # synthetic events and waits up to 300 s for someone to answer it.
 
@@ -157,30 +159,38 @@ ev() {  # TYPE CODE VALUE
     printf "$(printf '\\%03o\\%03o' $(($2 & 255)) $(($2 >> 8)))"
     printf "$(printf '\\%03o\\%03o\\%03o\\%03o' $((v & 255)) $((v >> 8 & 255)) $((v >> 16 & 255)) $((v >> 24 & 255)))"
 }
-tap() {  # X Y
-    { ev 3 57 1; ev 3 53 "$1"; ev 3 54 "$2"; ev 1 330 1; ev 0 0 0; ev 3 57 -1; ev 1 330 0; ev 0 0 0; } >> "$T/touch"
+tap() {  # a press and its release (A1: where does not matter)
+    { ev 3 57 0; ev 1 330 1; ev 0 0 0; ev 3 57 -1; ev 1 330 0; ev 0 0 0; } >> "$T/touch"
+}
+said() {  # TEXT: wait up to 20 s for ocfs-ask-model's stderr line "ocfs-ask-model: TEXT"
+    w=0; until grep -qx "ocfs-ask-model: $1" "$R/install.out" 2>/dev/null; do
+        [ $w -ge 20 ] && return 1; $SLEEP 1; w=$((w + 1))
+    done
 }
 
 new_root 10; rm -f "$R/usr/prog/app_startup.sh"
 if [ "${OCFS_TEST_SCREEN:-0}" = 1 ]; then
-    echo "INFO model-prompt: answer the prompt on the printer's screen (Creator 5 Pro, then confirm)"
+    echo "INFO model-prompt: touch the screen while it asks CREATOR 5 PRO?, then again to confirm"
     install_model "$ASK" & pid=$!
     n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 300 ]; do $SLEEP 1; n=$((n + 1)); done
     kill $pid 2>/dev/null
 else
     dd if=/dev/zero of="$T/fb" bs=1920 count=800 2>/dev/null; : > "$T/touch"
-    printf '#!/bin/sh\nOCFS_FB=%s OCFS_FB_GEOM=480x800 OCFS_TOUCH=%s exec %s\n' "$T/fb" "$T/touch" "$ASK" > "$T/ask-synthetic"
+    # the prompt's pid is kept, so a prompt left waiting (it has no timeout) is stopped below
+    printf '#!/bin/sh\nOCFS_FB=%s OCFS_FB_GEOM=480x800 OCFS_TOUCH=%s %s &\necho $! > %s/ask.pid\nwait $!\n' \
+        "$T/fb" "$T/touch" "$ASK" "$T" > "$T/ask-synthetic"
     chmod 755 "$T/ask-synthetic"
     install_model "$T/ask-synthetic" & pid=$!
-    $SLEEP 2; tap 600 300; $SLEEP 2; tap 100 100
+    # each tap a second after its page appeared (past the 200 ms settle time)
+    said "offering Creator5Pro" && $SLEEP 1 && tap && said "confirm Creator5Pro" && $SLEEP 1 && tap
     n=0; while kill -0 $pid 2>/dev/null && [ $n -lt 20 ]; do $SLEEP 1; n=$((n + 1)); done
-    kill $pid 2>/dev/null
+    kill $pid "$(cat "$T/ask.pid" 2>/dev/null)" 2>/dev/null
 fi
 got=$(sed -n "$SED_OC" "$R/usr/prog/app_startup.sh" 2>/dev/null); saved=$(cat "$R/usr/data/ocfs-machine" 2>/dev/null)
 if [ "${OCFS_TEST_SCREEN:-0}" = 1 ]; then
     case $got in Creator5|Creator5Pro) [ "$saved" = "$got" ] ;; *) false ;; esac
 else
-    [ "$got" = Creator5Pro ] && [ "$saved" = Creator5Pro ]
+    [ "$got" = Creator5Pro ] && [ "$saved" = Creator5Pro ] && grep -qx "ocfs-ask-model: chosen Creator5Pro" "$R/install.out"
 fi
 result model-prompt $? "app_startup.sh says '$got', ocfs-machine says '$saved'"
 

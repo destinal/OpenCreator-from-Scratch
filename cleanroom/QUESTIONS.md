@@ -132,3 +132,25 @@ specification is clear enough: **now the fourth byte of a 32-bit pixel is always
 (every bit that is not red, green or blue is set). Noted here because the specification
 does not say what a frame buffer without an alpha field should get; confirm if stock
 differs on such a kernel.
+
+## Open (2026-12-05, from the clean room's work on CR1 amendment A1)
+
+**Q15 (CR1 A1, `ocfs-ask-model`): three cases A1 does not state.** None blocks a vector;
+each is implemented as stated under "Now", the reading that lets no model be chosen by
+accident.
+- **The last touch device goes away while touched.** A1 says the touched state changes only
+  on a press or a release report, and that the program looks for devices again when none is
+  left. A touch on a device that is gone can never be released, so read literally a
+  counting press would hold its page for ever (no timeout), and the first release from a
+  device found later would act on it. Now: when no device is left, the program forgets the
+  touch (not touched, no counting press): the page changes on time again, and a device found
+  later needs a fresh press and release on the page on show. While at least one device is
+  left, the state is kept as A1 says. Is that right?
+- **A malformed `OCFS_FB_GEOM` with a real frame buffer**, and **a plain frame-buffer file
+  smaller than its geometry.** Now: both end the program with one stderr line and exit 2
+  (A1 lists a malformed `OCFS_FB_GEOM` without a condition; a short file cannot be mapped
+  whole, and writing past its end would kill the program).
+- **A panel that sends neither `BTN_TOUCH` nor `ABS_MT_TRACKING_ID`** (multi-touch protocol A
+  without tracking ids) gives no press under A1, so nobody can answer and the question runs
+  until it is killed. Now: as A1 says. For main: please confirm that the GT9xx driver as
+  OpenCreator loads it and scribbler's emulated panel both send one of the two.

@@ -3,11 +3,11 @@
 
 app_startup.sh runs under OCFS_ROOT=<a temporary tree> with stub insmod, mount, sync, reboot,
 killall and sleep on PATH; a fake /proc (mounts, cmdline) stands in for the kernel's.
+ocfs-ask-model (amendment A1, vectors M1-M17) is tested in test_cr1_ask_model.py.
 Run: python3 -m unittest discover -s cleanroom/CR1-startup/host-tests
 """
 import os
 import shutil
-import struct
 import subprocess
 import tempfile
 import time
@@ -17,7 +17,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PART = os.path.dirname(HERE)
 TEMPLATE = os.path.join(PART, "app_startup.sh.in")
 INSTALL = os.path.join(PART, "install-app-startup.sh")
-ASK_SRC = os.path.join(PART, "ask-model", "ocfs-ask-model.c")
 OPENCREATOR_SED = r"s/^[[:space:]]*MACHINE=\([A-Za-z0-9]*\).*/\1/p"
 REAL_SLEEP = shutil.which("sleep")
 
@@ -302,59 +301,6 @@ class InstallAppStartup(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(self.root.p("usr/prog/app_startup.sh")))
         self.assertFalse(os.path.exists(self.root.p("usr/data/ocfs-machine")))
-
-
-EV = struct.Struct("qqHHi")  # struct input_event on a 64-bit host
-
-
-@unittest.skipUnless(shutil.which("cc"), "no C compiler")
-class AskModel(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.dir = tempfile.mkdtemp(prefix="cr1-ask-")
-        cls.exe = os.path.join(cls.dir, "ocfs-ask-model")
-        subprocess.run(["cc", "-O2", "-Wall", "-Werror", "-o", cls.exe, ASK_SRC], check=True)
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.dir, ignore_errors=True)
-
-    def tap(self, f, x, y):
-        for t, c, v in ((3, 57, 1), (3, 53, x), (3, 54, y), (1, 330, 1), (0, 0, 0),
-                        (3, 57, -1), (1, 330, 0), (0, 0, 0)):
-            f.write(EV.pack(0, 0, t, c, v))
-            f.flush()
-            if t == 0 and v == 0 and c == 0:
-                time.sleep(0.05)
-
-    def ask(self, taps):
-        fb = os.path.join(self.dir, "fb")
-        touch = os.path.join(self.dir, "touch")
-        with open(fb, "wb") as f:
-            f.write(b"\0" * 480 * 800 * 4)
-        open(touch, "wb").close()
-        env = dict(os.environ, OCFS_FB=fb, OCFS_FB_GEOM="480x800", OCFS_TOUCH=touch)
-        p = subprocess.Popen([self.exe], env=env, stdout=subprocess.PIPE, text=True)
-        try:
-            with open(touch, "ab") as f:
-                for x, y in taps:
-                    time.sleep(0.6)
-                    self.tap(f, x, y)
-            out, _ = p.communicate(timeout=10)
-        finally:
-            p.kill()
-        with open(fb, "rb") as f:
-            pixels = f.read()
-        return p.returncode, out, pixels
-
-    def test_pro(self):
-        code, out, pixels = self.ask([(600, 300), (100, 100)])
-        self.assertEqual((code, out), (0, "Creator5Pro\n"))
-        self.assertTrue(all(pixels[i + 3] == 0xFF for i in range(0, len(pixels), 4 * 997)))
-
-    def test_plain(self):
-        code, out, _ = self.ask([(30, 60), (200, 300), (700, 400)])  # the title is not a button
-        self.assertEqual((code, out), (0, "Creator5\n"))
 
 
 if __name__ == "__main__":
