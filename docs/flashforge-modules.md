@@ -127,9 +127,30 @@ whether the board depends on what the module does, as far as the modules show.
   the kernel's PWM class. It writes the registers directly, and at level 0 or full scale it
   switches the pin to a plain GPIO output instead of PWM. It refuses to reconfigure a channel
   whose output is on, which is the "EPERM" Kalico's beeper works around.
+- **Levels when a channel is not running.** The PWM block has two level bits per channel
+  besides the counts: the level a period starts with (register + 0x24, `PWM_INL` in the
+  SDK's driver) and the level the pin holds while the channel is off (+ 0x28, `PWM_IDL`).
+  Stock keeps the buzzer's channel at "start high, hold low" (`active_level=1`) through
+  every call Kalico makes, also after its closing `set_wc pc12 1 0` and
+  `disable_channels`: **the buzzer pin is low between tones.** With `active_level=0` it is
+  the other way round (start low, hold high) and the counts swap places.
+- **What the SDK driver does differently with the same requests** (it matters to CR8's
+  `cmd_pwm`, which drives it through `/sys/class/pwm`):
+  - It picks its own prescaler for a period, so the divider and counts differ from stock's
+    while the waveform is the same (2.5 kHz: stock 64 MHz ticks, 12800 + 12800; SDK 128 MHz
+    ticks, 25600 + 25600).
+  - A duty of 0 % or 100 % is not sent to the counter. The driver switches the channel off
+    and sets the hold level instead: low for 0 %, **high for 100 %**. The hold level then
+    stays until the next duty is set. So "100 % duty, then switch off" leaves the pin
+    **high**, where stock leaves it low.
+  - Its polarity call writes channel 0's setting whatever channel was asked for
+    (`ingenic_pwm_set_polarity` in `pwm-ingenic-v3.c`), and the kernel's PWM class refuses a
+    polarity before a period is set. Inverted output therefore has to be made from the
+    counts.
 - **OCFS:** the SDK's `PWM_INGENIC_V3` built in (`/sys/class/pwm`), with PC12 muxed to channel
-  13 by the device tree. CR8's `cmd_pwm` translates. **Never load `soc_pwm`:** it is the
-  module that faults first (above).
+  13 by the device tree. CR8's `cmd_pwm` translates, and must end every tone with the pin
+  low (CR8 amendment A2). **Never load `soc_pwm`:** it is the module that faults first
+  (above).
 
 ### GPIO: `soc_gpio`, `utils`
 
@@ -142,6 +163,14 @@ whether the board depends on what the module does, as far as the modules show.
   `jzgpio_set/get_slew_rate` and `jzgpio_set/get_schmitt`. SDK v2.0's
   `arch/mips/xburst2/soc-x2600/gpio.c` exports only `jzgpio_set_func`. FlashForge's kernel and
   SDK v5.0 export all seven (OCFS's kernel has them).
+- **How the modules set a pin's function.** The kernel registers a platform device
+  `ingenic-utils-gpiodev` that hands `utils.ko` two functions, for one pin and for a mask of
+  pins (SDK v5.0 has the same device and functions in `soc-x2600/gpio.c`). They use the
+  port's quick-configuration registers (`PXSPCFG` at port + 0x200, `PXSPSEL0` + 0x204,
+  `PXMPCFG0` + 0x208), not the shadow group that `jzgpio_set_func` and the pin controller
+  use. The result on the pin is the same. scribbler does not model those three registers
+  yet, so on the emulated stock printer the modules' pin functions and `cmd_gpio set_func`
+  do nothing (reported to scribbler).
 - **OCFS:** the SDK's pinctrl and the kernel's GPIO interfaces. Nothing in OpenCreator uses
   `/dev/gpio` or `cmd_gpio`, and no stock start-up script sets a drive strength. **Real
   hardware:** nothing needed.
@@ -233,8 +262,14 @@ whether the board depends on what the module does, as far as the modules show.
 - **The virtual UART (`ttyM`).** The module contains a tty driver called `ttyM` for the
   `atk,virtual_uart` device-tree node. Its start-up never registers it, in either the
   usershare or the root file system build. **A stock printer has no `ttyM`.**
+- **Seen on the emulated stock printer:** loading it gives `/dev/mcu` (a misc device),
+  interrupt 26 named `mcu`, no `ttyM` and no new tty driver, and a second `insmod` fails
+  with "File exists". The pin change cannot be seen there (the emulator gap in the GPIO
+  section), and the clock unit's register reads 0 before and after.
 - **OCFS:** CR6, a clean-room module (amended: no virtual UART needed; the pin and register
-  settings above as stock). A plugin that wants the RISC-V core uses the SDK's remoteproc.
+  settings above as stock). On OCFS's kernel its eight test vectors pass in the emulator:
+  PB00-PB03 change to function 2 and nothing else in port B changes. A plugin that wants the
+  RISC-V core uses the SDK's remoteproc.
 
 ### Wi-Fi: `8821cu` (usershare copy)
 
@@ -285,6 +320,26 @@ run. Touch input still waits for the emulator's I2C fix.
 - **PC12** is muxed to PWM by the device tree from boot. Stock leaves it as the SoC starts
   until the buzzer is first configured. Either way the output is idle, so this is not changed.
 
+## What OCFS needs to behave as stock, in one table
+
+"Hardware" says whether a real printer could behave differently if OCFS got it wrong.
+
+| Stock behaviour | OCFS today | Hardware | State |
+|---|---|---|---|
+| None of FlashForge's modules on OCFS's kernel | no `/module_driver`; a guard for kept user data is proposed | lock-up at boot | guard to do (phase 4) |
+| Panel: 480 x 800 at 60 Hz, the `lcd_kx070_u1` timing; PC10 reserved, never driven | `panel-ocfs-kx070`, same timing | picture | done |
+| Frame buffer: 32 bpp, alpha at bit 24, two frames, `/dev/fb0` | SDK `ingenicfb`, same layout | none | done |
+| Backlight `backlight_gpio0` on PC14, off until the logo is drawn | `gpio-backlight`, same | none | done |
+| Key: `md-gpio-keys`, PB11 active low, `KEY_POWER2`, 20 ms | same | none | done |
+| Touch: GT9xx at 0x14, reset PC08, interrupt PC07, no configuration sent, type A reports, X 0-800 and Y 0-480 | SDK driver from the device tree, same | touch works | done; input not yet seen in the emulator (I2C gap) |
+| Wi-Fi: Realtek 8821cu; PB07 never driven | morrownr's driver; `power_on=PB07` accepted and not driven | Wi-Fi power | done |
+| Buzzer: PWM channel 13 on PC12, 384 MHz clock, pin low between tones | SDK PWM driver; CR8 `cmd_pwm` | **pin level between tones** | pitch right; the pin level fails the differential test (CR8 A2) |
+| `soc_mcu`: PB00-PB03 to function 2, bit 31 of 0x12200FE0 cleared, `/dev/mcu`, no `ttyM` | CR6: the pins and the bit; no `/dev/mcu` | none known | done |
+| Speaker amplifier enable PE17 held low | not driven | amplifier may be on | proposed (below) |
+| `GPIO-POWER0` on PC11: reserved; driven high after 30 s only if it reads low then | not driven | unknown | needs one look at a real printer's kernel log |
+| I2C0 at 400 kHz on PC00/PC01 | SDK driver, same | none | done |
+| Watchdogs off, ADC and random-number devices unused | off or absent | none | done |
+
 ## Emulator notes (reported to scribbler)
 
 - The emulated I2C controller does not restart by itself on a direction change, which the
@@ -294,3 +349,10 @@ run. Touch input still waits for the emulator's I2C fix.
 - The emulator test image lacks the usershare `module/lcd.sh`, so the emulated stock printer
   loads the older panel timing. Real printers have it.
 - The emulated PWM clock (384 MHz) matches what the stock driver gets on real hardware.
+- The GPIO ports' quick-configuration registers (`PXSPCFG`, `PXSPSEL0`, `PXMPCFG0`) are not
+  modelled: pin functions set by FlashForge's modules do nothing on the emulated stock
+  printer.
+- A PWM pin's level is not shown in the port's PIN register, and the level a channel holds
+  while it is off is not shown anywhere. The buzzer-pin difference above cannot be seen in
+  the emulator except in the PWM block's own registers.
+- The register at 0x12200FE0 reads 0 before and after `soc_mcu` loads, on both kernels.

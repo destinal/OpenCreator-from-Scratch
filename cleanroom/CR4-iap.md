@@ -1,6 +1,6 @@
 # CR4: `IAPCommand`, the board flasher for the eBoard, heaterBoard and levelBoard
 
-**Status: complete (amendment A1, 2026-12-04).** The wire protocol is settled by the dirty
+**Status: complete (amendments A1 and A2, 2026-12-04).** The wire protocol is settled by the dirty
 room (amendment A1 at the end). A1 **replaces** the provisional answer to clean-room question
 Q4 (XMODEM-1K). Where A1 and the earlier sections disagree (the link's parity, the frame), A1
 holds.
@@ -156,3 +156,85 @@ Exchanges (board -> flasher shown as "B:", flasher -> board as "H:"):
 
 A differential test runs FlashForge's original and the replacement against the same stand-in
 board inside the emulator; main reports only pass or fail.
+
+## Amendment A2 (dirty room, 2026-12-04): gaps in the image, and the differential test's result
+
+From the differential test: FlashForge's flasher and the clean-room one (commit 96fa982) run
+inside the emulated Creator 5 against the same stand-in board. Facts only. Where A2 and A1
+disagree, A2 holds.
+
+### Correction to A1's "The image": gaps are filled, not refused
+
+A1 said OpenCreator's Kalico builds have no gap and that a replacement must refuse an image
+with one. **That was wrong.** OpenCreator's `mcu-firmware/eBoard.hex` (opencreator-fs
+9e4954a) has a 2-byte gap at 0x08019B5E (alignment padding between two sections). The
+original flashes that file, and so must the replacement. All four builds also carry a
+type 05 record (start address), which is ignored.
+
+What the original does with a gap:
+
+- It lays the data into 1 KiB blocks counted from the first data address. Data that falls
+  inside a block already begun goes to its own offset in that block. Bytes no record wrote
+  stay 0xFF. So **a gap that lies inside one block is sent as 0xFF**, and the frames are the
+  same as for a contiguous image with 0xFF in the gap. The valid-byte count of such a block
+  runs through the gap (it is the end of the block's data minus the block's start).
+- It goes wrong when the data resumes beyond the block it was filling, at an address that is
+  not a block's start: it begins the next block at that address. Since the frame carries
+  no address, every later byte lands too low in the flash. No OpenCreator build has such a
+  gap.
+
+**The replacement:** take the image as the address range from the first data record's
+address to the end of the highest data, with **every byte no record wrote set to 0xFF**, and
+cut that range into frames as A1 says. This gives the original's frames wherever the
+original is right, and right frames where it is not. Refuse, before touching the port, only:
+a file with no data record; a data record below the first data record's address; an image
+longer than 512 KiB (more than any of the three chips holds).
+
+### Small points
+
+- **Discard, then send.** A1's step 3 has the original's order: send `C`, then discard
+  what was received. That is safe only because a UART cannot answer that fast. A replacement
+  should discard first and then send, so that an answer is never thrown away. Do not discard
+  after sending a frame or `EOT` either.
+- **The banner need not be waited for.** A replacement that waits 3 s for a first byte
+  after opening the port, and one that sees the banner at once, are both right.
+
+### Test vectors (added)
+
+Images (we made them): all at 0x08010000, in 16-byte data records.
+
+- `iap-gap-in-block`: bytes 0-1007 are (3 i + 5) mod 256; addresses +1008 and +1009 have no
+  record; bytes 1010-1499 are (11 j + 5) mod 256 with j counted from 0 at +1010.
+- `iap-gap-across`: the same first 1008 bytes; nothing from +1008 to +1039; the same
+  490 bytes at +1040.
+- `iap-wrap`: 300 x 1024 + 100 bytes, byte i = (29 i + 5) mod 256 (a type 04 record at each
+  64 KiB).
+
+| Image | Frame | Bytes 0-3 | CRC (bytes 1028-1029) | Note |
+|---|---|---|---|---|
+| iap-gap-in-block | 0 | `01 00 00 04` | `8f 0d` | data bytes 1008 and 1009 are `ff ff` |
+| iap-gap-in-block | 1 | `01 01 dc 01` (476 bytes) | `c1 58` | |
+| iap-gap-across | 0 | `01 00 00 04` | `96 e0` | data bytes 1008-1023 are 0xFF |
+| iap-gap-across | 1 | `01 01 fa 01` (506 bytes) | `22 20` | starts with 16 bytes 0xFF, then the 490 |
+| iap-wrap | 256 | `01 00 00 04` | | the block number has wrapped |
+| iap-wrap | 300 (last) | `01 2c 64 00` (100 bytes) | `d9 5f` | 301 frames in all |
+
+| # | Exchange | Expected from the flasher |
+|---|---|---|
+| F | board as in A, image `iap-gap-in-block` | the two frames above, `EOT`; both success lines; exit 0 |
+| G | board as in A, image `iap-gap-across` | the two frames above (the gap filled), `EOT`; exit 0 |
+| H | board as in A, image `iap-wrap` | 301 frames, numbers 0-255 then 0-44; exit 0 |
+| I | board as in A, OpenCreator's `eBoard.hex`, `heaterBoard.hex`, `levelBoard.hex` (9e4954a) | 40, 32 and 30 frames; both success lines; exit 0 |
+
+### Differential test, 2026-12-04 (clean room at 96fa982)
+
+| Test | Result |
+|---|---|
+| frame vectors `iap-16`, `iap-1500`, `iap-2048` | pass |
+| exchanges A, B, C, D, E | pass |
+| H (`iap-wrap`) | pass |
+| I, `heaterBoard.hex` and `levelBoard.hex` | pass: the same bytes from both flashers |
+| I, `eBoard.hex` | **fail**: refused for its gap (A1's rule, withdrawn above) |
+| F, G | **fail**: refused (the same rule) |
+
+The original passes A-F, H and I, and fails G in the way described above.

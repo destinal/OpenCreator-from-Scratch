@@ -83,3 +83,23 @@ file system's builds of kernel packages 2.0.1 to 2.0.8). Facts only. See also
 | 7 | `insmod soc_mcu.ko enable_jtag_debug=0` on a fresh boot | PB00-PB03 and 0x12200FE0 unchanged |
 | 8 | `ls /dev/ttyM*` after either | nothing |
 
+
+### Differential test (dirty room, 2026-12-04)
+
+In the emulated Creator 5. FlashForge's module on FlashForge's kernel, loaded with
+`enable_jtag_debug=1`: `/dev/mcu` appears (a misc device), interrupt 26 is taken under the
+name `mcu`, there is no `ttyM` and no new tty driver, and a second `insmod` fails with
+"File exists". That confirms item 1 and the first two points of item 2. The pin change
+and the register write of item 2 are from static study only: the emulator does not model
+the registers FlashForge's kernel sets those pins through (reported to scribbler), and
+0x12200FE0 reads 0 there before and after.
+
+The replacement of commit 96fa982 on OCFS's kernel:
+
+| Vector | Result |
+|---|---|
+| 1-4 (the main section's) | pass |
+| 5 (PB00-PB03 to function 2, the rest of port B unchanged) | pass |
+| 6 (bit 31 of 0x12200FE0 clear) | pass, but proves nothing in the emulator (reads 0 before too) |
+| 7 (`enable_jtag_debug=0` changes nothing) | pass |
+| 8 (no `ttyM`) | pass |

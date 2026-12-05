@@ -109,3 +109,119 @@ reading the PWM registers. On a printer, put a scope on PC12.
 | 8 | then `config pc12 freq=1000 max_level=100` without `disable` | non-zero exit (the output is on) |
 | 9 | `disable_channels pc12`, then `get_level pc12` | no output on PC12; exit 0; the level printed is high count x `max_level` / the period `config` chose, here 16000 x 300 / 7 = 685714 (stock computes it that way even after `set_wc`; nothing calls `get_level`, so matching it is optional) |
 
+
+## Amendment A2 (dirty room, 2026-12-04): differential test results; the buzzer pin between tones; pictures are centred
+
+From running the stock tools (on FlashForge's kernel) and the replacements of commit 96fa982
+(on OCFS's kernel; `cmd_jpeg_display` also on FlashForge's) in the emulated Creator 5, with
+the same commands, and comparing the PWM block's registers and `/dev/fb0`. Facts only.
+
+### `cmd_pwm`
+
+1. **The pin is low whenever the channel is off (`active_level=1`).** This repeats A1's
+   "when off, the pin sits at the idle level", and it holds on stock after **any** counts,
+   in particular after the pair Kalico's beeper ends every tone with: `set_wc pc12 1 0`,
+   then `disable_channels pc12`. On stock the channel's hold level (the PWM block's
+   register + 0x28, one bit per channel; the SDK driver calls it the finish level) is 0
+   from `config` on and never changes, and its start level (+ 0x24) is 1.
+2. **Why the replacement fails this on the SDK's PWM driver** (public:
+   `module_drivers/drivers/pwm/pwm-ingenic-v3.c`, `ingenic_pwm_config`). That driver does
+   not program a duty of 0 % or 100 %. It switches the channel off and sets the hold level
+   to the level asked for: low for 0 %, **high for 100 %**. The hold level stays until the
+   next duty is written. `set_wc pc12 1 0` is a 100 % duty, so the buzzer pin is left
+   **high** until the next tone, through `disable_channels`. On a printer that is a steady
+   voltage on the buzzer between tones.
+   The replacement must make sure the hold level is the idle level before it reports
+   `disable_channels` or `disable` done, and after a `set_wc` whose result is not a real
+   waveform while the channel is meant to be off. Ways with that driver: write a duty of 0
+   before switching the channel off; or use its `finish_level` attribute. A `set_wc H 0`
+   (and `set_wc 0 L`) while the channel is on may hold the pin steady at that level, as
+   stock does through the pin; what matters is the level once the channel is off.
+3. **`set_prescale` above the largest divider is clipped and succeeds** (A1 said so; seen:
+   70000 puts 65535 in the divider register, which holds the prescale minus 1, and exits 0). The replacement fails instead, because the period it
+   then asks the kernel for is too long. If the kernel cannot give the period, clip to the
+   longest it can.
+4. **`active_level=0`.** Stock: start level 0, hold level 1, and the two counts change
+   places, so the pin idles high. The replacement cannot do it on OCFS's kernel: the kernel
+   refuses a polarity before a period is set, and the SDK driver's polarity call stores the
+   setting for channel 0 whichever channel was asked (`ingenic_pwm_set_polarity`). Make the
+   inverted output from the counts and the hold level instead. Nothing in OpenCreator uses
+   `active_level=0`: optional.
+5. **Smaller differences** (none matters to a caller in OpenCreator):
+   - Stock takes the pin name in either case (`PC12`). The replacement takes lower case only.
+   - Stock exits 255 on every error and 0 for `-h`; no arguments at all is an error.
+   - After `disable`, stock's `set_level`, `set_wc` and `set_prescale` fail, but
+     `enable_channels` and `disable_channels` still succeed (and `enable_channels` switches
+     the output on with whatever counts are there), and `get_level` prints a number without
+     meaning. The replacement refuses all six, which is the safer reading.
+   - `config` with `max_level=65535`, a pin without PWM (`pa01`), and `set_level` above
+     `max_level` fail on both. `config pb12` works on both.
+   - The replacement goes through nanoseconds, so its divider and counts differ from stock's
+     for the same waveform, and a count can differ by one tick (seen: 1 in 51 199).
+
+New vectors (PWM block at 0x13610000: the channel's enable bit in + 0x08, hold level in
++ 0x28, bit 13 for `pc12`):
+
+| # | Commands | Expected |
+|---|---|---|
+| 10 | vector 5 and 6, then `set_wc pc12 1 0`, `disable_channels pc12` | channel off **and** hold level 0 (PC12 low); it stays so after a following `set_wc pc12 6400 19200` until `enable_channels` |
+| 11 | after a `config`: `set_prescale pc12 70000` | exit 0; the slowest tick the divider gives (stock: register value 65535) |
+| 12 | `config pc12 freq=100 max_level=255 active_level=0`, `set_level pc12 64` (optional) | exit 0; 100 Hz, low for a quarter of the period; pin high when off |
+| 13 | `config PC12 freq=1000 max_level=10`, `disable PC12` (optional) | exit 0 |
+
+### `cmd_jpeg_display`
+
+1. **The picture is centred, not put at the top-left.** Stock draws a picture of W x H
+   with its top-left corner at ((480 - W) / 2, (800 - H) / 2), each division rounded toward
+   zero. A larger picture is cropped evenly on both sides (a 481 x 801 picture starts at
+   0, 0). Pixels outside the picture are left as they were. For OpenCreator's 480 x 800
+   frames this is the same as top-left. The main section's "at the top-left" is corrected
+   by this.
+2. **Only the first 480 x 800 of `/dev/fb0` is written;** the second frame of the
+   buffer, the pan position and the blank state are not touched. Alpha is 0xFF. (Both tools.)
+3. **Pixel values.** For a picture without chroma subsampling (4:4:4) stock's pixels equal
+   libjpeg's to within 1 in one channel, in under 0.1 % of the pixels. For a 4:2:0
+   picture (OpenCreator's logo frames are 4:2:0) stock interpolates the colour planes in a
+   way that is neither libjpeg's default ("fancy") nor its plain doubling. On
+   `stage-0.jpg` the two tools differ in 4.8 % of the pixels by at most 9 in a channel; on
+   a test picture with hard colour edges by much more, at the edges only. What stock does
+   exactly was not worked out, and the replacement need not copy it: **the main section's
+   vector "identical pixels" is against libjpeg's decoding, not against stock.**
+4. **Other inputs.** A progressive JPEG is drawn by both. A truncated file: both draw the
+   rows that decode and exit 0. A grey-scale JPEG: stock draws wrong colours, the
+   replacement draws it correctly (keep that). Missing file: stock exits 255; not a JPEG:
+   1; no argument: 255; both leave the screen as it was. With two file arguments stock
+   draws the first and exits 0 (the replacement refuses; either is fine).
+5. **Speed** in the emulator: 65 ms a frame for stock, 71 ms for the replacement (not a
+   measure of the real chip).
+
+New vectors (before each, draw a plain 480 x 800 picture so that untouched pixels show):
+
+| # | Picture | Expected |
+|---|---|---|
+| J1 | 480 x 800, 4:4:4 | `/dev/fb0`'s first frame equals libjpeg's decoding (stock: within 1) |
+| J2 | 480 x 800, 4:2:0 | the same against libjpeg (stock differs, see 3) |
+| J3 | 200 x 100 | picture at x 140-339, y 350-449; all other pixels unchanged |
+| J4 | 640 x 900 | the picture's x 80-559, y 50-849 shown |
+| J5 | 800 x 480 | the picture's x 160-639 shown at y 160-639; rows above and below unchanged |
+| J6 | 481 x 801 | the picture's top-left 480 x 800 shown |
+| J7 | missing file; a file that is not a JPEG | non-zero exit, screen unchanged |
+| J8 | a JPEG cut off in the middle | exit 0, the decoded rows drawn |
+
+### Differential results (stock tool against the replacement of 96fa982)
+
+| Test | Result |
+|---|---|
+| `cmd_pwm` vectors 5, 6, 7 (waveforms), 8 (refused while on), 9 | pass |
+| `cmd_pwm` steady level at `set_level` 0 and `max_level` | pass |
+| `cmd_pwm` vector 10 (pin low between Kalico's tones) | **FAIL**: hold level left 1 after `set_wc pc12 1 0` |
+| `cmd_pwm` vector 11 (`set_prescale` clipped) | **FAIL**: non-zero exit |
+| `cmd_pwm` vector 12 (`active_level=0`, optional) | **FAIL**: `config` refused |
+| `cmd_pwm` vector 13 (upper-case pin, optional) | **FAIL**: refused |
+| `cmd_jpeg_display` J1, J7, J8 | pass |
+| `cmd_jpeg_display` J2 | pass against libjpeg; differs from stock as item 3 says |
+| `cmd_jpeg_display` J3, J4, J5 (centring) | **FAIL**: drawn at the top-left |
+| `cmd_jpeg_display` J6 | pass |
+
+The emulator shows the PWM block's registers but not the pin: vector 10 was read from the
+hold-level bit. A scope on PC12 of a real printer is the final check.
