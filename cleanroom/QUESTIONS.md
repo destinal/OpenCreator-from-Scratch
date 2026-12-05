@@ -15,6 +15,10 @@ answers. Main relays them to the dirty room. An answer here amends the specifica
   `/usr/data/ocfs-machine`, then the prompt (which also writes the file).
 - scribbler writes `MACHINE=` into `app_startup.sh` itself, so an emulated printer does not
   reach the prompt unless main starts one without it.
+*The prompt itself is specified by CR1 amendment A1 (dirty room, 2026-12-05). The models
+are offered one after the other, and a touch anywhere chooses the one on show. A second
+touch confirms within 10 s; doing nothing returns to the question. A1 replaces the
+touch-position prompt. The order and rules above stand.*
 
 **Q2 (CR8): `cmd_pwm enable_channels` / `disable_channels`.** Kalico's `creator5_beeper.py`
 (d949eb53) calls `cmd_pwm enable_channels <pin>` and `cmd_pwm disable_channels <pin>`, which
