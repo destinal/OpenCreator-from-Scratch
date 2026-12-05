@@ -82,5 +82,6 @@ other open-source projects, each under its own license.
 ## License
 
 The code written for this project is under the MIT License (see `LICENSE`). Components
-built from other projects keep their own licenses. These are listed in `sources.lock` and
-shipped with the image.
+built from other projects keep their own licenses. These are listed in `sources.lock`;
+where each file of the package comes from, and what is still open before a public binary
+release, is in [docs/provenance-audit.md](docs/provenance-audit.md).

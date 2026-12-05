@@ -239,7 +239,7 @@ stack() {
         [ ! -s "$DATA/ocfs-machine" ]; then
         say "the printer's model is not known: it is asked on the touchscreen"
         load_touch
-        m=$(ocfs-ask-model 2>/dev/null)
+        m=$(ocfs-ask-model 2>/dev/console)   # its page lines ("ocfs-ask-model: offering ...") go to the console
         case $m in
         Creator5|Creator5Pro) echo "$m" > "$DATA/ocfs-machine" && say "model $m chosen on the touchscreen" ;;
         *) say "the touchscreen gave no model: it is asked again after the install" ;;
