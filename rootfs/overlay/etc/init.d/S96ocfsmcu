@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# The printer's four controller chips and the Kalico OCFS built for them
+# (firstboot/steps/mcu.sh in the sources, docs/chips.md): before the printer's software
+# starts (S99), the chips not yet flashed with this root file system's images are left for
+# OpenCreator's start-up to flash at this power-on; and, in the background, a look at what
+# the chips report once Klipper is up.
+MCU=/usr/share/ocfs/firstboot/steps/mcu.sh
+case "$1" in
+start|"")
+	if [ -f "$MCU" ] && grep -q ' /usr/data ' /proc/mounts; then
+		/bin/sh "$MCU" stage
+		/bin/sh "$MCU" check </dev/null >/dev/null 2>&1 &
+	fi
+	;;
+stop) ;;
+*) echo "Usage: $0 {start|stop}"; exit 1 ;;
+esac
+exit 0
