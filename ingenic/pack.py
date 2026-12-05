@@ -13,7 +13,8 @@ Commands:
   pack   write an OCFS package for the Creator 5 from images (or placeholders)
   show   print the burn configuration a package names
   apply  write what a package's enabled policies say into an eMMC image file,
-         as the cloner would write the eMMC (for testing in scribbler)
+         as the cloner would write the eMMC (for testing in scribbler): a new
+         image, or with --onto an existing one whose user data is kept
 
 Standard library only; works on Linux, macOS and Windows. Packages and images
 are data: nothing in them is run. A package from elsewhere is read with bounds
@@ -378,8 +379,43 @@ def cmd_apply(a):
                 disk = max(disk, (alt + 1) * SECTOR)
     if not 0 < disk <= MAX_DISK:
         die("cannot tell the eMMC's size; give --sectors")
-    with open(a.out, "wb") as out:
-        out.truncate(disk)                     # erased: zeros, sparse where the system allows
+    if a.onto:
+        # an eMMC that has data: only the package's erase ranges are cleared, as the cloner
+        # does with force_erase=2, and the rest (usershare, userdata) stays
+        if not os.path.isfile(a.out):
+            die("--onto: %s does not exist" % a.out)
+        have = os.path.getsize(a.out)
+        if a.sectors and have != disk:
+            die("--onto: %s has %d sectors, not %d" % (a.out, have // SECTOR, a.sectors))
+        disk = have
+        ranges = []
+        for r in p.erase.split(";"):
+            if not r.strip():
+                continue
+            try:
+                lo, hi = (int(x, 0) for x in r.split(","))
+            except ValueError:
+                die("erase_list entry not understood: %r" % r)
+            if not 0 <= lo <= hi < disk:
+                die("erase range 0x%x-0x%x is outside the eMMC" % (lo, hi))
+            ranges.append((lo, hi))
+        mode = "r+b"
+    else:
+        ranges = None
+        mode = "wb"
+    with open(a.out, mode) as out:
+        if ranges is None:
+            out.truncate(disk)                 # erased: zeros, sparse where the system allows
+        else:
+            zeros = bytes(1 << 20)
+            for lo, hi in ranges:
+                out.seek(lo)
+                left = hi + 1 - lo
+                while left > 0:
+                    n = min(left, len(zeros))
+                    out.write(zeros[:n])
+                    left -= n
+                print("erased     0x%09x - 0x%09x" % (lo, hi))
         for pol in p.policies:
             if not (pol["enabled"] and pol["member"]):
                 continue
@@ -426,6 +462,9 @@ def main():
     apl.add_argument("--out", required=True)
     apl.add_argument("--sectors", type=int, help="the eMMC's size (default: from the package's GPT)")
     apl.add_argument("--layout", help="also write the backup GPT for this layout")
+    apl.add_argument("--onto", action="store_true",
+                     help="--out is an existing eMMC image: clear only the package's erase ranges and "
+                          "write its policies, keeping the rest (a printer that keeps its user data)")
     a = ap.parse_args()
     {"pack": cmd_pack, "show": cmd_show, "apply": cmd_apply}[a.cmd](a)
 
