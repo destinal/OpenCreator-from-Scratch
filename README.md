@@ -4,7 +4,29 @@ A firmware image for the FlashForge Creator 5 and Creator 5 Pro that reproduces 
 running [OpenCreator](https://github.com/FlashForge-C5-Modding-Group) entirely from source
 code. It has the same partitions, mounts, paths and services, and the same behaviour.
 
-**Status: just started.** Nothing here is ready to flash yet.
+> **Not yet tested on a physical printer.** Everything described as seen was seen in the
+> [scribbler](https://github.com/destinal/scribbler) emulator. The emulator does not run the
+> boot ROM, the SPL or U-Boot, and the package has never been written by Ingenic's USB cloner.
+> Do not flash this onto a printer you cannot recover.
+
+**Status: it builds, and it runs in an emulator.** The goal is a package that works on a
+physical Creator 5 too; what stands between the emulator and that is listed in
+[docs/test-plan.md](docs/test-plan.md), "What the emulator does not prove".
+
+What has been seen working, and where (details and the checks' own words in
+[docs/test-plan.md](docs/test-plan.md), "Results"):
+
+| | Where |
+|---|---|
+| `./build.sh` builds the whole package from pinned sources: boot stage (SPL), kernel and modules, root file system, the Klipper stack's seed, Kalico for the four controller chips | a Linux build machine |
+| The package written onto an empty (all-zero) eMMC image (by this repository's `pack.py apply`, not by the cloner): first boot formats and fills the two data partitions, flashes the four chips from FlashForge's firmware to the Kalico built here, asks the model on the touchscreen, installs OpenCreator with no network | the scribbler emulator's Creator 5, the four chips emulated |
+| Klipper ready with all four chips, homing, a small test print; Moonraker, the web interface and Entware fetched once the printer has a network | the same emulator (the print on the Pro, on an image whose data partition was empty) |
+| An update onto a printer that keeps its user data; a chip whose flash broke off flashed again at the next power-on | the same emulator |
+| The SPL starting the board, DDR, clocks, the panel, real touch, real Wi-Fi, the real chips' boot stages | **nowhere yet**: an emulator starts the kernel itself and models the chips. These wait for a real printer ([docs/test-plan.md](docs/test-plan.md), "The real-hardware last mile"; open questions in [docs/plan.md](docs/plan.md)) |
+
+Known faults, being fixed: the model question at first boot can choose the wrong model
+(docs/plan.md Q52), and until the build after 2026-12-05 the touchscreen program took no
+touches (Q49).
 
 ## Goals
 
@@ -13,11 +35,20 @@ code. It has the same partitions, mounts, paths and services, and the same behav
   SHA-256 checksums. The one exception is Entware. OCFS uses it exactly as OpenCreator
   does: the same packages, fetched from Entware and set up the same way. Its packages are
   simply not rebuilt here.
-- **Nothing of FlashForge's.** The image contains no FlashForge binaries, scripts or data.
+- **Nothing of FlashForge's in the image.** The eMMC image (the `.ingenic` package and
+  everything first boot makes from it) contains no FlashForge binaries, scripts or data.
   Where something exists only as a FlashForge binary and OpenCreator relies on it, it is
   reimplemented clean-room. One team writes a behavioural specification and test vectors;
   a separate implementer who never saw the original writes the replacement from that
   specification alone.
+
+  What this does **not** cover is inside the printer's four controller chips, not on the
+  eMMC. Three of them (the tool head's, the heater's and the probe's boards) start through
+  a small FlashForge boot stage that lives in the chip itself; it is in no firmware
+  package, OCFS does not replace it, never writes to it, and relies on it to flash those
+  boards. And until OCFS's first boot has flashed its own Kalico builds, the chips run
+  whatever they ran before, on a stock printer FlashForge's firmware.
+  [docs/chips.md](docs/chips.md) has the details and the recovery steps.
 - **The same system as OpenCreator.** It uses the same eMMC layout and mount points
   (`/usr/prog`, `/usr/data`, `/usr/data/opencreator`, ...), the same start-up order, and the
   same Klipper (Kalico), Moonraker, Fluidd, screen and camera stack. OpenCreator's own
@@ -29,7 +60,7 @@ code. It has the same partitions, mounts, paths and services, and the same behav
   with Ingenic's USB cloner (the reference tool), with nocry, or installed into the
   [scribbler](https://github.com/destinal/scribbler) emulator for testing.
 
-## Layout (planned)
+## Layout
 
 | Path | Contents |
 |---|---|

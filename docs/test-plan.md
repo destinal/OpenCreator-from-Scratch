@@ -110,8 +110,74 @@ Q13):
 | Wi-Fi: the module's supply pin (PB07) powers it, it joins a network | the emulated module is there whatever the pin does |
 | The buzzer's tone (CR8 `cmd_pwm`) | measured with a phone or a scope |
 | The four chips flashed with CR4/CR5 and Klipper ready | the emulator's boot-stage models are not the real chips |
+| The first boot's chip flash from FlashForge's chip firmware, on a printer with FlashForge's own userdata (plan Q42) | the emulator's boot stages are models, and no test image had a stock userdata |
+| What a Nations boot stage does when nobody wakes it, and with a broken application (plan Q37 to Q42; docs/chips.md, recovery) | FlashForge's boot stage exists only in the chips; the emulator's is partly inferred |
+| The network steps on a real line, and a print started while they run (plan Q47) | the emulator's timing under load is not a printer's |
 | A print, power-cycle, and OpenCreator's updater | end to end on the real thing |
 | Recovery: the printer can be put back to FlashForge's firmware with the cloner | the escape route works before anyone else flashes OCFS |
+
+### What the emulator does not prove
+
+> **Not yet tested on a physical printer.** Everything described as seen was seen in the
+> [scribbler](https://github.com/destinal/scribbler) emulator. The emulator does not run the
+> boot ROM, the SPL or U-Boot, and the package has never been written by Ingenic's USB cloner.
+> Do not flash this onto a printer you cannot recover.
+
+The table above is the list of checks. This is the same ground as a list of what has run
+nowhere, so nobody reads a result in section 5 as more than it is:
+
+1. **Boot ROM, SPL, kernel hand-over.** The X2600's boot ROM loading OCFS's SPL from the eMMC's
+   boot area, the SPL's checksum and header as the ROM wants them, the SPL finding the kernel
+   by OCFS's partition table, the `ota` flag choosing the first or second kernel, the command
+   line and memory layout it hands over. scribbler loads the kernel itself. (There is no U-Boot
+   proper on the eMMC: the SPL starts the kernel. U-Boot matters only as the cloner's burner.)
+2. **DDR and clocks.** The SPL's DDR training with the parameters it carries (plan Q10), the
+   PLLs, the CPU and memory frequencies. None of it is modelled. A wrong value here is a
+   printer that shows nothing, with USB boot as the only way back.
+3. **The cloner.** Ingenic's USB cloner has never opened an OCFS package: whether it accepts the
+   configuration file `pack.py` writes, runs the erase and the six policies as `pack.py apply`
+   assumes, and what it does with the space between and behind them. OCFS's own burner (plan
+   Q4) has never run either.
+4. **eMMC.** Real timing, the card's own boot partitions and its EXT_CSD boot settings (the
+   emulator's image is the user area only), a write that is cut off, a worn card.
+5. **The four chips' real boot stages.** The emulator's are models, written from what
+   FlashForge's flasher sends and expects; what a real stage does when nobody wakes it, with a
+   broken program, or on the other parity is not known (plan Q37 to Q42, docs/chips.md).
+6. **The Wi-Fi radio.** The module's supply pin, the USB enumeration, the driver built here
+   (rtl8821cu) with a real radio, range, regulatory settings. The emulated module is a network
+   card that is always there.
+7. **Screen and touch.** The panel's timing and its start sequence on glass, the backlight,
+   flicker, the touch controller's address, its axes and orientation (the emulator's touch
+   mapping is its own).
+8. **Everything analogue**: heaters, thermistors, motors, probes, the buzzer, the camera.
+
+**Running the cloner against an emulator** would settle 3 and parts of 1 without a printer. What
+is known that helps (docs/ingenic-format.md has the sources):
+
+- What the cloner needs from the device side: a USB device with the boot ROM's ID
+  (`a108:eaef` for the X2000/X2600) that speaks the ROM's vendor requests (get CPU info, set
+  data address and length, bulk download, program start 1 and 2). The cloner sends its first
+  stage (`firmwares/x2600/spl.bin`, the DDR set-up) to the address `config.cfg` names and
+  starts it, then the burner (`uboot.bin`, a U-Boot built as `burner_x2600`) and starts that.
+  From then on the cloner talks to the burner, not the ROM: the burner enumerates again and
+  takes the policy list, the erase and the images over its own vendor protocol and writes the
+  eMMC.
+- Which stages would have to execute: either the two burner stages really run in the emulator
+  (which needs the DDR controller, clocks, the USB device controller and the MSC0 host modelled
+  well enough for a 2013 U-Boot), or the emulator answers the cloner itself: a model of the
+  ROM's requests and of the burner's protocol that writes the image file. The second is far
+  less work and proves the package and the policies, but not the burner. nocry speaks the
+  cloner's side of the ROM's requests for the X2000 in Creality's printers, so those
+  requests are known from a working program.
+- What `pack.py` already knows of the cloner's policies: the configuration file's sections and
+  keys (`[info]`, `[ddr]`, `[debug]`, `[mmc]` erase range, `[policy]` with label, offset, file
+  and enabled for each), how the cloner finds an image by file name under `images/`, the
+  `platforms.cfg` entry, and Ingenic's own generator script as the reference for the layout.
+  `pack.py apply` is OCFS's reading of what those policies do to an eMMC; a cloner run against
+  an emulator would be compared with its output byte for byte.
+- Not known: the burner's vendor protocol in detail (it is in the SDK's U-Boot source, GPL, not
+  yet read for this), whether the cloner checks anything in the package beyond the files it
+  lists, and how the Creator 5 is put into USB boot mode (plan Q13).
 
 ## 5. Results
 
@@ -289,3 +355,89 @@ with a Creator 5's command line; nothing runs the bytes at 0x4400. What was chec
 SPL on the build host, and how it differs from a printer's own, is in boot/spl/README.md
 (plan Q2, Q25, Q26, Q27). The `ota` flag and the second slot are likewise only written, not
 exercised: the emulator boots the first slot.
+
+### Phase 4b and the chips, 2026-12-05: from FlashForge's chip firmware and an empty userdata
+
+**Set-up.** `./build.sh` through `package`, with the stages `python`, `kalico`, `chips`
+and `stack` (the four chip images built twice in two folders: the same bytes; none of the
+four is byte for byte the modding group's published build of the same commit, plan Q34). A
+new test printer ("test - ocfs5 stock", `flashforge-creator5-pro`, Wi-Fi, adb) from an eMMC
+image assembled from public parts, with **FlashForge's own firmware in all four emulated
+chips** (the four `.hex` files of a stock update package, read-only, as the emulator's
+`chips=`), its userdata partition overwritten with zeros, then `pack.py apply --onto` of
+the full package. **The userdata was therefore not a stock printer's**: no job had an image
+with FlashForge's own user data (plan Q42). All four chips **emulated**; no speed-ups for
+the boots; **fast heating** for the prints; host load 9 to 28 from other jobs, which
+stretches every time below. Run twice, the second time with the fixes the first run asked
+for; the table is the second run unless it says otherwise.
+
+| Check | Seen |
+|---|---|
+| First boot, no network needed | usershare and userdata set up; OpenCreator installed from the seed (hard-float Python, LoopScript, Kalico with the C helper OCFS built, the configuration: "31 files added", GrumpyScreen and ustreamer built by OCFS); about 7 minutes of the printer's time |
+| The chips, at that same power-on | `ocfs chips: to flash at this power-on (Kalico d949eb53): eBoard.hex heaterBoard.hex levelBoard.hex mainBoardGD.hex`, then each of `eboard`, `eheaterboard`, `levelboard`, `mcu`: "flashing ... (try 1 of 3)", "flashed"; `all chips are on OCFS's Kalico d949eb53`. The emulator's record of what each chip holds (`chip-flash/*.bin`) is byte for byte the image `./build.sh chips` built (the eBoard's with its two-byte gap filled with FF, as the flasher sends it) |
+| The network steps | "waiting for a network ... the printer has no Moonraker" on the console and in the log, then, over Wi-Fi: dryer, Moonraker (16 s with the two prebuilt packages in the seed; the first run, without them, compiled for over 20 minutes), Klipper started again, the web interface, Entware (7 minutes), the timelapse, SFTP: "done" |
+| Klipper | ready, `mcu`, `eboard`, `eheaterboard`, `levelboard` all report `d949eb53`; `ocfs-run-tests 4B-stack`: all 18 lines PASS (Fluidd through nginx HTTP 200, 54 Entware packages, the chips' notes and versions) |
+| The next power-on | no chip is flashed (no `ocfs chips` line on the console); the network steps go on where they stopped |
+| OpenCreator's own updater | its whole log of the boot: "watching", "printer status unavailable ... deferring" (before Moonraker was up), "Kalico: updated f5241ebbc -> a55a2a146" (it follows its branch, plan Q33). No chip flashed, no configuration conflict; the chips still hold OCFS's bytes afterwards. **In the first run it did both**: "MCU firmware: flashing eBoard.hex, heaterBoard.hex, levelBoard.hex" (its own builds, over OCFS's, because it asked the chips for their version before Klipper had reached them) and "printer.cfg: CONFLICT -- no safe historical baseline". Fixed by writing the updater's own two records (plan Q35) |
+| Homing and the test print | `G28` "ok" after 42 s; `scribbler run-test ID tests/CR3-print/print.gcode`: **complete**, 562 s of printing, no errors (1030 s on the host's clock). With fast heating. In the first run: complete, 561 s |
+
+**Seen and changed: a print during Entware's install.** In the second run a print started
+while the Entware step was unpacking its compiler (and the host's load was 28) stopped after
+31 s with "MCU 'mcu' shutdown: Stepper too far in past". The network steps now run at the
+lowest priority and Entware's install waits while a print runs (plan Q47); the print above
+was run after the steps had finished. Two things on the way that are Klipper's and
+OpenCreator's own, not OCFS's: a `FIRMWARE_RESTART` sent while Klipper was still
+reconnecting did not reset the chips ("Unable to issue reset command"), the next one did;
+a print started straight after that restart without homing was cancelled by OpenCreator's
+start macro ("no filament detected in selected T0").
+
+**Entware's server.** bin.entware.net left the last kilobyte of larger files unsent to
+BusyBox's wget, from the build machine as well as from the emulated printer (plan Q43).
+
+### A flash that broke off, 2026-12-05 (the same printer; docs/chips.md, recovery)
+
+The emulated printer of the section above, started without the launcher's window list
+(`scribbler start` and one view window), no speed-ups, host load 9 to 30. To break a flash at
+a known point, the flasher on that test printer's usershare was put behind a test wrapper
+that, once, lets it run in small steps and kills it when the kernel's own count says it has
+sent a set number of bytes down the chip's line. (Cutting the emulator's power in the middle
+of an upload did not do at the time: the emulator then kept the old, whole program in the
+chip; fixed since in scribbler, 9107e92.)
+
+| Check | Seen |
+|---|---|
+| eBoard (a Nations boot stage): the upload killed, the printer switched off | `IAPCommand` killed after 9278 bytes; the emulated chip then held 9216 bytes of the 39336 (9 blocks), marked as a part of a program |
+| The next power-on, nobody touching anything | `ocfs chips: to flash at this power-on (Kalico d949eb53): eBoard.hex`, "eboard: flashing eBoard.hex (try 1 of 3)", "flashed", "all chips are on OCFS's Kalico d949eb53"; the chip holds OCFS's image byte for byte again; Klipper ready, the four chips report `d949eb53` |
+| The mainboard (the ROM loader): a flash that fails | on another printer (below) `ISPCommand` failed its read-back in all three tries of one power-on, with the host's load at 30: `ocfs chips: mcu: FAILED after 3 tries (...)`, `NOT flashed: mcu. Switch the printer off, wait ten seconds and switch it on`, and the boot went on. At the next power-on: "mcu: flashing mainBoardGD.hex (try 1 of 3)", "flashed"; Klipper ready |
+| The flashers missing from usershare | "no flashers on usershare ...: nothing flashed, tried again at the next power-on"; the boot went on |
+| The mainboard holding a part of a program | `ISPCommand` killed after 12213 bytes left 11776 bytes of the image in the emulated chip. (The emulator at first refused to start a printer in that state; with its fix, scribbler 038a084, the chip is a dead chip in a running printer.) The next power-on: the emulator reports the chip's processor locked up; `ocfs chips: to flash at this power-on (Kalico d949eb53): mainBoardGD.hex`, "mcu: flashing mainBoardGD.hex (try 1 of 3)", "flashed", "all chips are on OCFS's Kalico d949eb53"; the chip holds OCFS's image byte for byte; Klipper ready |
+
+### A printer that keeps OpenCreator, and an update, 2026-12-05
+
+"test - ocfs5 pro", new from the OpenCreator eMMC image of phases 4a and 6, its four chips
+already on the modding group's Kalico `d949eb53` (emulated); the full package applied with
+`pack.py apply --onto`; no speed-ups for the boots, fast heating for the print.
+
+| Check | Seen |
+|---|---|
+| First boot on the kept printer | the phase 4a lines; then all four chips flashed with OCFS's builds although they reported the same version (plan Q36): the three Nations boards at the first try, the mainboard at the next power-on (the row above); afterwards the chips hold OCFS's bytes, and OpenCreator's updater flashed nothing |
+| An update: the `-keep-spl` package of another version (`OCFS_VERSION=0.0.1-test`) onto that printer, after three changes to `/etc` by hand (the host name, a line added to `profile`, `issue` deleted) | the boot area's bytes unchanged by the package; `OCFS 0.0.1-test: setting up usershare (was: 0.0.0-dev)`, "nothing to move aside", `/usr/prog/etc merged with this root file system's /etc: 2 files taken, 2 changed files kept`; no chip flashed (the images are the same); Klipper ready. Afterwards `/etc/ocfs-version` is the new one, the host name and the added line are still there, and the deleted `issue` is back (a file that is missing is put in again; only a changed one is kept). OpenCreator's updater on this printer reported its `printer.cfg` conflict (no baseline): this image was installed by OpenCreator's own installer, not by OCFS's first boot (docs/upstream-proposals.md, 6) |
+
+### From an empty eMMC, 2026-12-05
+
+"test - ocfs5 empty": an eMMC image of zeros with the full package written by `pack.py apply`
+(no `--onto`; not by the cloner): only the boot area, the two kernels, the two root file
+systems and the `ota` flag hold anything; usershare, userdata and the rest are zeros. The four
+chips emulated, holding FlashForge's chip firmware. No speed-ups; host load 13 to 35. (scribbler
+would not make a printer from such an image; the printer was made from another image and its
+disk replaced: the wish is with scribbler.)
+
+| Check | Seen |
+|---|---|
+| First boot formats and sets up usershare and userdata | "setting up usershare (was: not set up by OCFS)", `/usr/prog/etc` made, the firmwareres defaults written |
+| The chips, early (plan Q50) | `ocfs chips: to flash at this power-on (Kalico d949eb53): eBoard.hex heaterBoard.hex levelBoard.hex mainBoardGD.hex (now, 33 s after the start)`: all four flashed at the first try, with the flashers from the root file system's own copy (usershare has none yet), before the model question |
+| The model question | shown; answered by a tap. **The tap meant for the Pro chose the Creator 5** (plan Q52: the question's coordinates; being changed). The run went on as a Creator 5 |
+| The install, with no network | `ocfs install: done; ...`, `MACHINE=Creator5` written, `ocfs first boot: done` |
+| Klipper | `ocfs chips: Klipper connected to the four chips (its state: ready); all report d949eb53` |
+| The screen | GrumpyScreen with "Waiting for Moonraker to start..." (there is no Moonraker before the network steps). **It took no touches** (plan Q49; found on another OCFS printer and worked around since; the work-around is not yet in a package that has run) |
+| During the install the screen | stays on the question's "THANK YOU" for the minutes of the install: nothing tells the user it is working (to do) |

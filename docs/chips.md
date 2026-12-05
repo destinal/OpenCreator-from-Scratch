@@ -48,6 +48,10 @@ any OpenCreator printer (docs/plan.md Q33, Q35).
 
 `firstboot/steps/mcu.sh`, on the printer `/usr/share/ocfs/firstboot/steps/mcu.sh`:
 
+0. **As early as a board can be reached** (`S22ocfsmcu`, `mcu.sh early`; in the first boot
+   right after usershare is set up, before the long install): the chips without a note are
+   flashed at once, from OCFS's own folder. See "How soon" below. What this step could not
+   flash goes on to the next two, a few seconds later at the same power-on.
 1. **Every boot, before the printer's software starts** (`S96ocfsmcu`, `mcu.sh stage`):
    for each chip, was it flashed with this root file system's image? The note is
    `/usr/data/ocfs/mcu-flashed` (the image's SHA-256 beside its name, written only after a
@@ -80,6 +84,36 @@ Why at power-on and not on the running printer: OpenCreator's live flash (`oc-mc
 needs Moonraker, a ready Klipper and chips that already run Kalico. A printer coming from
 FlashForge's firmware has none of these. After a power-on the three Nations boards wait in
 their boot stage, and the mainboard's ROM loader needs nothing from its flash.
+
+## How soon, and why it matters
+
+FlashForge's boot stage on the three Nations boards has never been read, and what it does
+when nobody wakes it is NOT KNOWN (docs/plan.md Q37): it may wait for ever, or it may start
+the application after some seconds. With a whole application the difference does not
+matter. With a broken one it decides whether a power-on gets the board back: a stage that
+waits can be flashed whenever the main computer is ready; a stage that gives up after N
+seconds must be reached within N, and a board that has started a broken program is silent
+until the next power-on (the main computer has no line to reset these boards; KNOWN:
+OpenCreator can only ask a running application to reset).
+
+OCFS is therefore built for the worse case:
+
+- The flash runs as early as it can: once the kernel has mounted usershare (the flashers)
+  and userdata (the notes), before the network, Wi-Fi, the screen or Klipper. SEEN in the
+  emulator: see docs/test-plan.md for the seconds; a real printer adds the SPL and the
+  kernel's loading, which the emulator does not run.
+- A chip without a note goes first, and a flash that broke off left no note.
+- If a board does not answer the flasher, OCFS says so on the console and in the log and
+  asks for the printer to be switched off and on; the boot goes on. Every power-on is a
+  new try with the same early timing.
+- What is KNOWN to bound N from below, for a board with a whole application: OpenCreator's
+  wake step exists because the boards are still in their boot stage when Klipper has given
+  up connecting, tens of seconds after power-on, and FlashForge's own program wakes them
+  only after the main computer has booted. A stage that left before then would make both
+  unnecessary. Whether it treats a broken application the same is NOT KNOWN.
+- If a real stage turned out to leave sooner than OCFS can boot, no software on the main
+  computer could reach a board with a broken application; the way back would be a hardware
+  programmer (docs/plan.md Q40). Nothing seen so far points that way.
 
 ## Never
 
@@ -115,8 +149,16 @@ way. KNOWN for the mainboard: BOOT0 high and a reset pulse reach the ROM loader 
 the flash holds. SEEN in the emulator (docs/test-plan.md, "A flash that broke off"): an
 eBoard upload killed after a quarter of the image, the printer switched off, and the next
 power-on flashing it whole with nobody touching it; and a mainboard flash that failed three
-times at one power-on and went through at the next. NOT SEEN: a mainboard left with a part
-of a program (the emulator cannot start a printer in that state yet).
+times at one power-on and went through at the next; and a mainboard left with a third of
+its image, dead at power-on, flashed whole at that same power-on.
+
+**A board that was started on a broken program.** If a Nations board's broken application
+gets started (the wake reaches it before a flash does), it hangs and stays so: nothing on
+the main computer can reset it. Klipper then reports that it cannot connect to that board.
+OCFS takes the board's note away when it sees that report, says so on the console, in
+`/usr/data/ocfs/mcu-flash.log` and, where Klipper still takes a message, on the screen, and
+flashes the board at the next power-on (at most twice for one image). So here too: switch
+off, wait, switch on.
 
 **2. By hand**, if step 1 did not do it: `sh /usr/share/ocfs/firstboot/steps/mcu.sh status`
 shows the notes. To have a chip flashed again at the next power-on although its note says
