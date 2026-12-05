@@ -192,7 +192,7 @@ def q(s):
     return '"%s"' % s
 
 
-def burn_config(lay, package_name, members, erase):
+def burn_config(lay, package_name, members, erase, keep_boot=False):
     info = lay["info"]
     ddr = lay["ddr"]
     secs = [
@@ -210,7 +210,10 @@ def burn_config(lay, package_name, members, erase):
     ]
     ranges = []
     for a, b in lay["erase"][erase]:
-        ranges.append("0x%x,0x%x" % (offset_of(lay, a), offset_of(lay, b)))
+        lo = offset_of(lay, a)
+        if keep_boot:                      # the boot area (MBR, GPT, SPL) is not erased
+            lo = max(lo, lay["boot_area"]["bytes"])
+        ranges.append("0x%x,0x%x" % (lo, offset_of(lay, b)))
     secs.append(("mmc", [("create_gpp_area", 0), ("erase_list", q(";".join(ranges) + ";")), ("force_erase", 2),
                          ("gpp_form", ""), ("open_card", 0), ("uda_enh_area", 0), ("uda_form", "")]))
     pols = lay["policies"]
@@ -259,8 +262,14 @@ def cmd_pack(a):
         if "rootfs.squashfs" not in images:
             die("--placeholder still needs --image rootfs.squashfs=FILE (a squashfs; see ingenic/make-placeholder.sh)")
     images.setdefault("ota.bin", ota_flag(a.slot))
-    images["u-boot-with-spl-mbr-gpt.bin"] = boot_area(lay, spl)
+    if a.keep_boot:
+        if spl:
+            die("--keep-boot and --spl exclude each other")
+    else:
+        images["u-boot-with-spl-mbr-gpt.bin"] = boot_area(lay, spl)
     for p in lay["policies"]:
+        if a.keep_boot and p["offset"] == "boot":
+            continue
         if p["required"] and p["file"] not in images:
             die("no image for policy %s (--image %s=FILE)" % (p["label"], p["file"]))
         if p["file"] in images and p["offset"] != "boot":
@@ -269,7 +278,7 @@ def cmd_pack(a):
                 die("%s (%d bytes) does not fit partition %s (%d)" % (p["file"], len(images[p["file"]]), p["offset"], size))
     board = "ocfs_creator5_%s_linux.cfg" % lay["medium"]
     name = os.path.basename(a.out)
-    cfg = burn_config(lay, name, images, a.erase)
+    cfg = burn_config(lay, name, images, a.erase, a.keep_boot)
     tmp = a.out + ".part"
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         if a.cloner:
@@ -454,6 +463,9 @@ def main():
     pk.add_argument("--placeholder", action="store_true", help="a placeholder kernel (phase 1)")
     pk.add_argument("--slot", default="kernel", choices=("kernel", "kernel2"), help="the slot ota.bin boots")
     pk.add_argument("--erase", default="keep-data", choices=("keep-data", "all"))
+    pk.add_argument("--keep-boot", action="store_true",
+                    help="leave the eMMC's boot area alone: no MBR, GPT or SPL written or erased "
+                         "(a printer keeps the SPL it has; its partition layout must be the layout file's)")
     pk.add_argument("--cloner", help="an Ingenic cloner folder: its X2600 configs, firmwares and DDR files go in too")
     sh = sub.add_parser("show", help="print a package's burn configuration")
     sh.add_argument("package")

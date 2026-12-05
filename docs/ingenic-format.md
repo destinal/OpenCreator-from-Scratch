@@ -133,7 +133,8 @@ at hand.)
   - `attribute="<package name>|<file>"` as Ingenic's packer writes it.
 - `images/u-boot-with-spl-mbr-gpt.bin`: a protective MBR, a GPT of our own (8 entries, the
   layout above, GUIDs derived from fixed names so builds are reproducible, last usable LBA per
-  UEFI), padded to 0x4400, then the SPL when one is given (`--spl`). Phase 1 has no SPL yet.
+  UEFI), padded to 0x4400, then the SPL when one is given (`--spl`): `./build.sh boot` builds it
+  (boot/spl/README.md).
 - `--cloner DIR` adds Ingenic's X2600 files from a cloner folder (`configs/x2600/`,
   `firmwares/x2600/`, `ddrs/`, `security*`) so the package opens in Ingenic's cloner as
   Creality's do. Without it the package holds only OCFS's own files (enough for nocry and
@@ -148,6 +149,7 @@ Commands:
         --spl out/u-boot-with-spl.bin [--cloner ~/cloner-2.5.80.4-ubuntu_alpha]
     python3 ingenic/pack.py show OCFS-creator5.ingenic        # also reads Creality's packages
     python3 ingenic/pack.py apply OCFS-creator5.ingenic --out emmc.img --layout ingenic/creator5-layout.json
+    python3 ingenic/pack.py apply OCFS-creator5.ingenic --onto --out emmc.img   # an existing eMMC image, user data kept
 
 `apply` writes what the enabled policies say into an eMMC image as the cloner would (erased =
 zeros, sparse), plus the backup GPT the cloner does not write. scribbler makes a Creator 5
