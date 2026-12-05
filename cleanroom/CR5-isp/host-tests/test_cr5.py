@@ -4,7 +4,7 @@
 The simulator is written from ST's AN3155 (public). It runs on a pseudo-terminal; the GPIOs
 are plain files under a fake sysfs (OCFS_GPIO_SYSFS). Vector 1 (a real Kalico image on the
 GD32H737, Klipper connecting afterwards) needs scribbler or a printer.
-Run: python3 -m unittest discover -s cleanroom/CR5-isp/tests
+Run: python3 -m unittest discover -s cleanroom/CR5-isp/host-tests
 """
 import os
 import pty
@@ -21,7 +21,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 PART = os.path.dirname(HERE)
 COMMON = os.path.join(os.path.dirname(PART), "common")
-sys.path.insert(0, os.path.join(os.path.dirname(PART), "common", "tests"))
+sys.path.insert(0, os.path.join(os.path.dirname(PART), "common", "host-tests"))
 from hexfile import hexfile  # noqa: E402
 
 ACK, NACK = 0x79, 0x1F
@@ -164,6 +164,9 @@ class ISP(unittest.TestCase):
     def setUpClass(cls):
         cls.build = tempfile.mkdtemp(prefix="cr5-build-")
         cls.exe = os.path.join(cls.build, "ISPCommand")
+        if os.environ.get("OCFS_TEST_EXE"):  # e.g. the MIPS build run through qemu-user
+            cls.exe = os.environ["OCFS_TEST_EXE"]
+            return
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", COMMON, "-o", cls.exe,
                         os.path.join(PART, "ispcommand.c"), os.path.join(COMMON, "ihex.c"),
                         os.path.join(COMMON, "serial.c")], check=True)

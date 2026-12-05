@@ -22,3 +22,11 @@ FlashForge program. I worked only from the material below.
   init 0).
 
 The wire format is UNVERIFIED (Q4). No recorded exchange with a board exists yet.
+
+## Tests
+
+- `host-tests/`: the specification's vectors run on the build host, with simulators, sandboxes
+  and fakes that I wrote from the specification and public documents.
+- `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
+  contract main relayed from the rootfs job). The dirty room compares the results with the
+  originals; I get only pass or fail.

@@ -17,3 +17,11 @@ FlashForge program. I worked only from the material below.
   `mcu-flash/oc-mcu-flash` (how the callers find the control folder and the flashers).
 - The rootfs agent's build interface, relayed by main: the seed layout under
   `/usr/share/ocfs/seed` and the install variables.
+
+## Tests
+
+- `host-tests/`: the specification's vectors run on the build host, with simulators, sandboxes
+  and fakes that I wrote from the specification and public documents.
+- `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
+  contract main relayed from the rootfs job). The dirty room compares the results with the
+  originals; I get only pass or fail.

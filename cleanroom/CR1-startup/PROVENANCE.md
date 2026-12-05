@@ -22,3 +22,11 @@ FlashForge program. I worked only from the material below.
 - `docs/plan.md` in OCFS (the owner's decision on Q1).
 - General Linux documentation: the frame buffer (`linux/fb.h`) and evdev (`linux/input.h`).
 - The 5x7 bitmap font in `ask-model/ocfs-ask-model.c` was drawn by me.
+
+## Tests
+
+- `host-tests/`: the specification's vectors run on the build host, with simulators, sandboxes
+  and fakes that I wrote from the specification and public documents.
+- `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
+  contract main relayed from the rootfs job). The dirty room compares the results with the
+  originals; I get only pass or fail.

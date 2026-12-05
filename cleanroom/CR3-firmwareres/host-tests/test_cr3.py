@@ -6,7 +6,7 @@ way the specification says Kalico does: one JSON object each, every key a finite
 full check is Klipper starting on the printer or in scribbler.
 With OPENCREATOR_FS=<an opencreator-fs checkout>, the defaults are also compared with
 OpenCreator's printer.creator5.cfg.
-Run: python3 -m unittest discover -s cleanroom/CR3-firmwareres/tests
+Run: python3 -m unittest discover -s cleanroom/CR3-firmwareres/host-tests
 """
 import json
 import math

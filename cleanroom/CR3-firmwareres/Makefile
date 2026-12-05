@@ -13,7 +13,7 @@ install:
 	install -m 0755 firmwareres-defaults.sh $(DESTDIR)$(OCFS_SEED)/firmwareres-defaults.sh
 
 test:
-	python3 -m unittest discover -s tests
+	python3 -m unittest discover -s host-tests
 
 clean:
 

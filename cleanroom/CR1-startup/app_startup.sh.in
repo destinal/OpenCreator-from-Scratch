@@ -24,7 +24,7 @@ mounted() {  # MOUNTPOINT: listed in /proc/mounts
 fwexe_running() {  # any process with firmwareExe in its command line
     for c in "$R"/proc/[0-9]*/cmdline; do
         [ -r "$c" ] || continue
-        line=$(tr '\0' ' ' < "$c" 2>/dev/null)
+        line=$(tr '\0' ' ' 2>/dev/null < "$c")
         case $line in *firmwareExe*) return 0 ;; esac
     done
     return 1

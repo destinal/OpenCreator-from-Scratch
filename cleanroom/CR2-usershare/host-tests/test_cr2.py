@@ -4,7 +4,7 @@
 Vectors 4 (insmod on OCFS's kernel) and 5 (/etc bound after first boot) need the printer or
 scribbler. With OPENCREATOR_FS=<an opencreator-fs checkout> the test also installs
 OpenCreator's real driver.sh and firmwareExe.
-Run: python3 -m unittest discover -s cleanroom/CR2-usershare/tests
+Run: python3 -m unittest discover -s cleanroom/CR2-usershare/host-tests
 """
 import os
 import shutil

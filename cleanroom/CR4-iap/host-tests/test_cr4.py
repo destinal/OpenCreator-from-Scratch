@@ -6,7 +6,7 @@ room's expectation, not a recorded exchange. When the dirty room's vectors
 (vectors/iap-*.json) arrive, replay them here instead. What is checked now is what CR4 fixes
 for certain: the command line, the success line, the exit status, giving up in time, never
 sending 'A', and refusing a bad HEX file.
-Run: python3 -m unittest discover -s cleanroom/CR4-iap/tests
+Run: python3 -m unittest discover -s cleanroom/CR4-iap/host-tests
 """
 import binascii
 import os
@@ -24,7 +24,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 PART = os.path.dirname(HERE)
 COMMON = os.path.join(os.path.dirname(PART), "common")
-sys.path.insert(0, os.path.join(COMMON, "tests"))
+sys.path.insert(0, os.path.join(COMMON, "host-tests"))
 from hexfile import hexfile  # noqa: E402
 
 STX, EOT, ACK, NAK, CAN = 0x02, 0x04, 0x06, 0x15, 0x18
@@ -115,6 +115,9 @@ class IAP(unittest.TestCase):
     def setUpClass(cls):
         cls.build = tempfile.mkdtemp(prefix="cr4-build-")
         cls.exe = os.path.join(cls.build, "IAPCommand")
+        if os.environ.get("OCFS_TEST_EXE"):  # e.g. the MIPS build run through qemu-user
+            cls.exe = os.environ["OCFS_TEST_EXE"]
+            return
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", COMMON, "-o", cls.exe,
                         os.path.join(PART, "iapcommand.c"), os.path.join(COMMON, "ihex.c"),
                         os.path.join(COMMON, "serial.c")], check=True)

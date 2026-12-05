@@ -20,14 +20,14 @@ the specification names that source: those facts can be checked without the dirt
 
 | Id | Part | Replaces | Who needs it | Spec | Implementation |
 |---|---|---|---|---|---|
-| CR1 | Start-up script `/usr/prog/app_startup.sh` | FlashForge's start-up script (rootfs S99 runs it) | OpenCreator's `driver.sh`, `10-klipper.sh`, updater (`MACHINE=`); `/etc` bind mount; module loading; starting `firmwareExe` | [CR1-startup.md](CR1-startup.md) | not started |
-| CR2 | The `/usr/prog` (usershare) layout and `/usr/prog/etc` | FlashForge's program partition contents | OpenCreator's scripts, updater and installer steps | [CR2-usershare.md](CR2-usershare.md) | not started |
-| CR3 | Default calibration files `firmwareRes/config/{extruder,zoffset,test}.json` | FlashForge's per-printer factory data | Kalico's `creator5_toolchanger` | [CR3-firmwareres.md](CR3-firmwareres.md) | not started |
-| CR4 | Board flasher `IAPCommand` (eBoard, heaterBoard, levelBoard) | FlashForge's `IAPCommand` | OpenCreator's `oc-mcu-flash` and updater (MCU updates) | [CR4-iap.md](CR4-iap.md) (protocol part open) | not started |
-| CR5 | Mainboard flasher `ISPCommand` | FlashForge's `ISPCommand` | the same | [CR5-isp.md](CR5-isp.md) | not started |
-| CR6 | Kernel module `soc_mcu.ko` | FlashForge's build of Ingenic's MCU/RISC-V driver with a virtual UART added | OpenCreator's `driver.sh` loads it (and ignores a failure) | [CR6-soc-mcu.md](CR6-soc-mcu.md) | not started (`build.sh modules` builds `cleanroom/CR6-soc-mcu/`: a Kbuild and sources, once written) |
+| CR1 | Start-up script `/usr/prog/app_startup.sh` | FlashForge's start-up script (rootfs S99 runs it) | OpenCreator's `driver.sh`, `10-klipper.sh`, updater (`MACHINE=`); `/etc` bind mount; module loading; starting `firmwareExe` | [CR1-startup.md](CR1-startup.md) | [CR1-startup/](CR1-startup/): `app_startup.sh.in`, `install-app-startup.sh`, `ocfs-ask-model` (the model prompt); host vectors pass, on-target test written |
+| CR2 | The `/usr/prog` (usershare) layout and `/usr/prog/etc` | FlashForge's program partition contents | OpenCreator's scripts, updater and installer steps | [CR2-usershare.md](CR2-usershare.md) | [CR2-usershare/](CR2-usershare/): `usershare-setup.sh`; host vectors pass, on-target test written |
+| CR3 | Default calibration files `firmwareRes/config/{extruder,zoffset,test}.json` | FlashForge's per-printer factory data | Kalico's `creator5_toolchanger` | [CR3-firmwareres.md](CR3-firmwareres.md) | [CR3-firmwareres/](CR3-firmwareres/): `firmwareres-defaults.sh`; host vectors pass, on-target tests written (and `tests/CR3-print/`) |
+| CR4 | Board flasher `IAPCommand` (eBoard, heaterBoard, levelBoard) | FlashForge's `IAPCommand` | OpenCreator's `oc-mcu-flash` and updater (MCU updates) | [CR4-iap.md](CR4-iap.md) (protocol part open) | [CR4-iap/](CR4-iap/): `IAPCommand`, XMODEM-1K as decided (QUESTIONS.md Q4), UNVERIFIED until the dirty room's vectors; tests against a simulated boot stage pass |
+| CR5 | Mainboard flasher `ISPCommand` | FlashForge's `ISPCommand` | the same | [CR5-isp.md](CR5-isp.md) | [CR5-isp/](CR5-isp/): `ISPCommand` (AN3155); host vectors pass against a simulated bootloader, also as the MIPS build under qemu-user |
+| CR6 | Kernel module `soc_mcu.ko` | FlashForge's build of Ingenic's MCU/RISC-V driver with a virtual UART added | OpenCreator's `driver.sh` loads it (and ignores a failure) | [CR6-soc-mcu.md](CR6-soc-mcu.md) | [CR6-soc-mcu/](CR6-soc-mcu/): a module that loads and accepts `enable_jtag_debug` (`build.sh modules` builds it); on-target test written |
 | CR7 | The Creator 5 board description (device tree) | FlashForge's built-in device tree | the kernel | [CR7-board.md](CR7-board.md) (way C decided) | written from facts, not clean-room: `boot/kernel/dts/ocfs-creator5.dts` |
-| CR8 | `cmd_pwm` and `cmd_jpeg_display` | Ingenic prebuilt tools in FlashForge's rootfs (no source found yet) | Kalico's `creator5_beeper` (buzzer), OpenCreator's `bootlogo.sh` | [CR8-cmd-tools.md](CR8-cmd-tools.md) | not started |
+| CR8 | `cmd_pwm` and `cmd_jpeg_display` | Ingenic prebuilt tools in FlashForge's rootfs (no source found yet) | Kalico's `creator5_beeper` (buzzer), OpenCreator's `bootlogo.sh` | [CR8-cmd-tools.md](CR8-cmd-tools.md) | [CR8-cmd-tools/](CR8-cmd-tools/): `cmd_pwm` (with Kalico's `enable_channels`/`disable_channels`, Q2), `cmd_jpeg_display` (libjpeg); host tests pass, on-target test written |
 
 Not clean-room work, but also new in OCFS (our own, written from scratch or open sources):
 the boot logo (`/usr/prog/logo.jpeg`), nginx's main configuration, the first-boot scripts,
@@ -48,4 +48,9 @@ test script, FlashForge's MCU firmware (`*.hex`, replaced by OpenCreator's Kalic
 - Do not read FlashForge's firmware archives, OTA packages, a printer's eMMC, or the dirty
   room's notes.
 - Keep `PROVENANCE.md` beside the implementation: what you read, and when.
+- Questions to the dirty room and their answers: [QUESTIONS.md](QUESTIONS.md).
+- Each part has `host-tests/` (Python, on the build host: `make test` in its folder) and
+  `tests/run.sh` (BusyBox, on the printer or in scribbler; a `DESTRUCTIVE` file marks the ones
+  that flash, rewrite calibration or print). Builds: each folder's Makefile (`make`,
+  `make install` with the rootfs stage's variables); CR6 is a Kbuild built by `build.sh modules`.
 - Licence of the implementations: MIT, except a kernel module (GPL-2.0, as the kernel).

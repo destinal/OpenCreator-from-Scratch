@@ -23,7 +23,7 @@ install: ocfs-ask-model
 	install -m 0755 install-app-startup.sh $(DESTDIR)$(OCFS_SEED)/install-app-startup.sh
 
 test:
-	python3 -m unittest discover -s tests
+	python3 -m unittest discover -s host-tests
 
 clean:
 	rm -f ocfs-ask-model

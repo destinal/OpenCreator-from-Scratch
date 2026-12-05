@@ -3,7 +3,7 @@
 
 app_startup.sh runs under OCFS_ROOT=<a temporary tree> with stub insmod, mount, sync, reboot,
 killall and sleep on PATH; a fake /proc (mounts, cmdline) stands in for the kernel's.
-Run: python3 -m unittest discover -s cleanroom/CR1-startup/tests
+Run: python3 -m unittest discover -s cleanroom/CR1-startup/host-tests
 """
 import os
 import shutil

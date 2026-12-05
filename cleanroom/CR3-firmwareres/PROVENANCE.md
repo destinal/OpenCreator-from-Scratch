@@ -19,3 +19,12 @@ FlashForge program. I worked only from the material below.
   `station_z` default (-1.078). No Kalico code was copied.
 - OpenCreator (MIT), opencreator-fs at 9e4954a3, `fs/usr/data/config/printer.creator5.cfg`:
   the `t<n>_measure_*`, `t<n>_dock_*` and `station_*` values.
+
+## Tests
+
+- `host-tests/`: the specification's vectors run on the build host, with simulators, sandboxes
+  and fakes that I wrote from the specification and public documents.
+- `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
+  contract main relayed from the rootfs job). The dirty room compares the results with the
+  originals; I get only pass or fail.
+- `tests/CR3-print/` at the top of the repository (destructive): calibration and a two-tool print.

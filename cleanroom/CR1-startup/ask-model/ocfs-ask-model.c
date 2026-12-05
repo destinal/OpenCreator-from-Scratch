@@ -240,6 +240,9 @@ static void draw_confirm(int m)
 static struct pollfd pfd[MAXDEV];
 static int ndev;
 static int maxx[MAXDEV], maxy[MAXDEV];
+/* bytes of an event not yet complete (only a test file is read in pieces) */
+static unsigned char part[MAXDEV][sizeof(struct input_event)];
+static size_t partlen[MAXDEV];
 
 static int bit(const unsigned long *a, int n) { return (a[n / (8 * sizeof(long))] >> (n % (8 * sizeof(long)))) & 1; }
 
@@ -333,7 +336,9 @@ static int wait_tap(long long since, int timeout, int *lx, int *ly)
 			if (!(pfd[i].revents & (POLLIN | POLLHUP)))
 				continue;
 			struct input_event ev[32];
-			ssize_t n = read(pfd[i].fd, ev, sizeof(ev));
+			unsigned char *raw = (unsigned char *)ev;
+			memcpy(raw, part[i], partlen[i]);
+			ssize_t n = read(pfd[i].fd, raw + partlen[i], sizeof(ev) - partlen[i]);
 			if (n <= 0) {
 				if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
 					/* a closed device or the end of a test file: stop watching it */
@@ -345,7 +350,10 @@ static int wait_tap(long long since, int timeout, int *lx, int *ly)
 				}
 				continue;
 			}
-			for (size_t k = 0; k < (size_t)n / sizeof(ev[0]); k++) {
+			size_t have = partlen[i] + (size_t)n, whole = have / sizeof(ev[0]);
+			partlen[i] = have - whole * sizeof(ev[0]);
+			memcpy(part[i], raw + whole * sizeof(ev[0]), partlen[i]);
+			for (size_t k = 0; k < whole; k++) {
 				int rel = 0;
 				if (ev[k].type == EV_ABS) {
 					if (ev[k].code == ABS_MT_POSITION_X || ev[k].code == ABS_X)

@@ -11,7 +11,7 @@ install:
 	install -m 0755 usershare-setup.sh $(DESTDIR)$(OCFS_SEED)/usershare-setup.sh
 
 test:
-	python3 -m unittest discover -s tests
+	python3 -m unittest discover -s host-tests
 
 clean:
 

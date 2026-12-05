@@ -19,7 +19,7 @@ install: IAPCommand
 	install -m 0755 IAPCommand $(DESTDIR)$(CONTROL)/IAPCommand
 
 test:
-	python3 -m unittest discover -s tests
+	python3 -m unittest discover -s host-tests
 
 clean:
 	rm -f IAPCommand

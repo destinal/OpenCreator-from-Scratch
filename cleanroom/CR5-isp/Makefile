@@ -19,7 +19,7 @@ install: ISPCommand
 	install -m 0755 ISPCommand $(DESTDIR)$(CONTROL)/ISPCommand
 
 test:
-	python3 -m unittest discover -s tests
+	python3 -m unittest discover -s host-tests
 
 clean:
 	rm -f ISPCommand

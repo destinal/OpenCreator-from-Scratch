@@ -21,3 +21,11 @@ FlashForge program. I worked only from the material below.
   `config-docs/CREATOR5_LIVE_MCU_FLASH.md` (the command line, BOOT0 on GPIO 50, reset on
   GPIO 49, the success string).
 - The Linux sysfs GPIO interface (kernel documentation).
+
+## Tests
+
+- `host-tests/`: the specification's vectors run on the build host, with simulators, sandboxes
+  and fakes that I wrote from the specification and public documents.
+- `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
+  contract main relayed from the rootfs job). The dirty room compares the results with the
+  originals; I get only pass or fail.
