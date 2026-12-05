@@ -27,6 +27,14 @@
   small patches and wrappers at first boot. The installer's `devmem` write never runs on OCFS's
   kernel.
 
+- **Phase 4's own choices (2026-12-04, made by the phase 4 job while the owner was away;
+  each can be changed, see Q20-Q23):** what FlashForge's firmware keeps on usershare is moved
+  into `/usr/prog/before-ocfs`, not deleted. A kept `/usr/prog/etc` from FlashForge's firmware
+  is set aside whole and a new one made from OCFS's `/etc`, not merged file by file. The
+  root login is then set up again by OpenCreator's own `enable-root.sh`, as on any OpenCreator
+  printer. A `camera.conf` that chooses mjpg-streamer is switched to ustreamer (Q6). nginx's
+  workers run as root, as everything on this printer does.
+
 ## Phases
 
 | # | Phase | Output | Proof |
@@ -34,7 +42,7 @@
 | 1 | Survey (done 2026-12-04) | `docs/inventory.md`, `docs/ingenic-format.md`, `ingenic/pack.py`, `sources.lock`, `build.sh` skeleton, `cleanroom/` specs CR1-CR8 | placeholder package accepted by scribbler's `create` |
 | 2 | Kernel and modules (built 2026-12-04; see boot/kernel/README.md: boots in scribbler, touch not yet proven there) | `build.sh kernel modules`: Linux 5.10.186 from Ingenic's SDK v5.0 with c5-kernel-test's configuration and patches, `ieee754=relaxed`, `/proc/config.gz`, the board DT (Q3); `soc_mcu.ko` (CR6), `8821cu.ko`, `gt9xx_touch.ko` | boots in scribbler's emulated Creator 5 Pro with FlashForge's rootfs (a test image only, never published): all serial ports, touch, Wi-Fi, camera |
 | 3 | Root file system (built and proven in scribbler 2026-12-04: docs/test-plan.md, Results) | `build.sh rootfs`: Buildroot with Ingenic's r6.0.0 toolchain as external toolchain (glibc 2.33, which python-hf is linked against), our init scripts (`rootfs/`), CR8 tools | OCFS kernel + rootfs boot in scribbler; S09/S11/S21/S99 hooks work; empty usershare/userdata get formatted |
-| 4 | First boot and the stack | `firstboot/`: usershare per CR2, CR1 start-up, CR3 defaults, then OpenCreator's own install steps (Entware, opencreator-fs, python-hf, Kalico, Moonraker, web UI, GrumpyScreen) from a seed in the rootfs; `build.sh python kalico stack firstboot` | a fresh emulated printer reaches Klipper ready with OpenCreator's services |
+| 4 | First boot and the stack (**4a done and proven in scribbler 2026-12-04**: a printer that keeps its user data, docs/test-plan.md; **4b not written**: the stack from a seed) | `firstboot/`: usershare per CR2, CR1 start-up, CR3 defaults, then OpenCreator's own install steps (Entware, opencreator-fs, python-hf, Kalico, Moonraker, web UI, GrumpyScreen) from a seed in the rootfs; `build.sh python kalico stack firstboot`. **4a:** `firstboot/firstboot.sh` on a printer that has OpenCreator on userdata: FlashForge's usershare content set aside (the guard against its kernel modules), a new `/usr/prog/etc`, the clean-room parts, nginx from source, OpenCreator's installer steps in the seed (`build.sh firstboot`). **4b:** the same for a printer with no OpenCreator on userdata (a stock FlashForge printer, or an erased one): `build.sh python kalico stack`, `firstboot/steps/` | 4a: an emulated printer that kept its user data boots OCFS's kernel and root file system from cold to Klipper ready with its four chips, homes and prints. 4b: a fresh emulated printer reaches Klipper ready with OpenCreator's services |
 | 5 | Clean-room implementations | CR1-CR8 by a separate agent who never saw the originals, each with `PROVENANCE.md` | each spec's test vectors pass |
 | 6 | SPL and package | `build.sh boot package`: SPL from the SDK's U-Boot with the Creator 5's partition table; `OCFS-creator5-<version>.ingenic` | `pack.py apply` image boots in scribbler end to end (test plan below); SPL checked as far as an emulator can (Q2) |
 | 7 | Hardware | the owner flashes a printer with Ingenic's cloner (or nocry) | boots, prints, updates |
@@ -63,6 +71,11 @@
 | Q17 | Buildroot: Ingenic's 2023.08.3 (SDK v5.0) or upstream LTS, with the r6.0.0 toolchain as external toolchain? | Settled: upstream 2026.02.3 LTS (Decisions). |
 | Q18 | Kalico revision: OpenCreator's chip builds are d949eb53; its installer clones the branch head at install time. | Pin d949eb53 for chips and host; OpenCreator's updater moves both together later. |
 | Q19 | The second display panel (`lcd_st7701s`) and `cst8xx_touch`: are some printers built with them? | Dirty room: `lcd.sh`'s choice logic; owner: printers seen. |
+| Q20 | What first boot does with FlashForge's files on a kept usershare. Now: moved into `/usr/prog/before-ocfs` (about 250 MiB on the test printer; more on a real one), never used, and the user may delete the folder. | Owner: keep it so (reversible), or delete it at first boot (the space; "nothing of FlashForge's" on the disk at all), or delete it once phase 4b needs the room for Moonraker's environment. |
+| Q21 | The root login on a kept printer. The old `/etc` (with the login OpenCreator's installer added, and a password the user may have changed) is set aside, and OpenCreator's `enable-root.sh` adds its standard login to the new one. A changed password therefore goes back to OpenCreator's published default. | Owner: accept that (OCFS handles no account file itself), or let first boot carry the old `opencreator` line over into the new file (OCFS then copies a password entry, on the printer only). |
+| Q22 | Phase 4b, a printer with no network yet (an erased eMMC has no saved Wi-Fi): Entware, Moonraker's Python packages and OpenCreator's git checkouts all come from the network in OpenCreator's installer. | Seed what can be seeded (opencreator-fs and Kalico checkouts, python-hf, GrumpyScreen, the web UI, built or pinned by `build.sh`), start the screen from the seed so the user can join Wi-Fi, and run the network steps (Entware, pip) when the network is up. Owner: whether Moonraker's packages are seeded as wheels built by `build.sh` (more to build, no network needed) or fetched as OpenCreator does. |
+| Q23 | On a kept printer, userdata keeps what OpenCreator's installer fetched as binaries: python-hf, GrumpyScreen, ustreamer (OpenCreator's camera script fetches it again when its checksum differs from the one it names). They are the modding group's builds, not FlashForge's, and not built by OCFS. | Owner: leave kept installs alone (now), or have first boot replace them with OCFS's builds once phase 4b has them (for ustreamer that needs Q8's change 4). |
+| Q24 | A printer with no model known (no `MACHINE=`, no `/usr/data/ocfs-machine`) is asked on the touchscreen during first boot, before anything else starts. In scribbler the prompt has only been seen with synthetic touch events. | A run on an emulated printer made without `keep_machine`, with the emulator's touch; then a real printer. |
 
 ## Test plan in scribbler
 

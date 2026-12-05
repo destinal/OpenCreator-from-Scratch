@@ -218,3 +218,51 @@ accepts a kept `wpa_supplicant.conf` with mode 600. No speed-ups.
 After the flashes the printer was stopped and started: Klipper ready with all four chips
 running the programs the flashers wrote. Nothing is left blocked by an emulator gap except
 CR1's `model-prompt` on the real screen (`OCFS_TEST_SCREEN=1`).
+
+### Phase 4a, 2026-12-04: first boot on a printer that keeps its user data
+
+**Set-up.** A new test printer ("test - ocfs4 kept", `flashforge-creator5-pro`, Wi-Fi, adb)
+made from the same eMMC image of an OpenCreator printer as phase 3, untouched: its usershare
+has FlashForge's `PROGRAM`, `module`, `modules`, `etc`, `nginx`, Python and library folders
+beside OpenCreator's Moonraker, and its userdata has OpenCreator as its installer left it.
+`out/xImage` and `out/rootfs.squashfs` (OCFS 388ec7c; 14.7 MiB) were written into **both**
+slots, so nothing of FlashForge's kernel or root file system was left on the disk. Nothing
+else was changed by hand. All four chips ran **emulated** (their real firmware, OpenCreator's
+Kalico builds d949eb53, in an emulated processor); the board is always emulated. Speed-ups:
+none for the boots; **fast heating** for the print; no saved bed mesh (OpenCreator measured
+its own). No fixed slow-down: the emulator's own lag control only.
+
+**Cold first boot (seen, no speed-ups).**
+
+| Check | Seen |
+|---|---|
+| First boot runs before anything from usershare | the console, 2 to 15 s after the kernel started: "OCFS 0.0.0-dev: setting up usershare (was: not set up by OCFS)"; moved aside `PROGRAM`, `module`, `modules`, `etc`, `nginx`, `Python-3.8.2`, `openssl-1.0.2d`, `libffi-3.4.4`, `ffmpeg-402`, `x264` (247 MiB in `/usr/prog/before-ocfs`); "making /usr/prog/etc from this root file system's /etc"; the model `Creator5Pro` taken from the old `app_startup.sh`; "OpenCreator is installed on userdata: kept"; `camera.conf` switched to ustreamer; OpenCreator's `enable-root.sh` added its login; "done" |
+| The guard | afterwards `/usr/prog/modules` holds only OCFS's `soc_mcu.ko`, `8821cu.ko`, `gt9xx_touch.ko`, and `/usr/prog/module` only OpenCreator's `driver.sh`; `lsmod`: those three; the kernel log has no fault, lock-up or `BUG` |
+| Klipper ready with the four chips | 192 s after the start in the run that was printed (host load 14 to 16), 130 s in an earlier first boot (load 8): `scribbler wait ID ready`; `mcu` (GD32H737), `eboard`, `eheaterboard` (N32G455), `levelboard` (N32G430), all `d949eb53` |
+| OpenCreator's services | `/tmp/opencreator.log`: every start-up script launched; Wi-Fi joined; Fluidd through OCFS's nginx (HTTP 200) and Moonraker through its proxy; ustreamer started ("Webcam: using ustreamer"), a snapshot is a JPEG of 39 kB; GrumpyScreen running on the frame buffer |
+| OCFS's own `/etc` | `/etc/os-release` says OCFS; `curl https://bin.entware.net/` and `https://github.com/` answer 200 (the certificates that the kept `/etc` hid in phase 3); Entware's `opkg --version` runs |
+| Homing | `G28` over Moonraker: "ok" after 27 s |
+| The test print | `scribbler run-test ID tests/CR3-print/print.gcode`: **complete**, 566 s of printing (619 s in all), no errors; 922 s on the host's clock (the emulator slowed time by itself, up to 4.9 times, "printer's computer busy"). With fast heating; OpenCreator's own bed mesh |
+| Restart | stopped and started: no first-boot lines, Klipper ready after 105 to 126 s; `/usr/prog/.ocfs-firstboot` says `0.0.0-dev` |
+| The clean-room parts on the first-booted system | `ocfs-run-tests`: CR1, CR2, CR3 defaults, CR6, CR8 pass (the destructive ones skipped) |
+| `tests/CR3-print` with its plate steps | `ocfs-run-tests --destructive CR3-print`, the plate taken off and put back with `scribbler control ID plate=off` / `plate=on` when the test asked: both nozzle calibrations pass, the saved values are there, the print completes after 585 s, no errors (fast heating). The first try failed 30 s into the print with Klipper's "Stepper too far in past" on the mainboard while the build host was unpacking a large archive; the same test passed on the printer started again with the host left alone |
+
+**Found and fixed while testing:** the web interface's site file on userdata defines
+Moonraker's upstream and the websocket variable itself, so OCFS's `nginx.conf` must not (nginx
+refused to start: "duplicate upstream"); OpenCreator's camera start-up changes into
+`/usr/prog/mjpg-streamer` before it starts ustreamer, so first boot makes that folder
+(empty); Buildroot keeps a removed init script in its target folder (`S22firstboot`), which
+`post-build.sh` now removes.
+
+**Seen, not OCFS's:** OpenCreator's updater logs "printer.cfg: CONFLICT -- no safe historical
+baseline" once per boot on this image. Its state folder had no applied commit before OCFS was
+written either (the image was made right after the install); it found the launcher, the
+early hook and the flashers and reported nothing missing. `09-emmc-clock.sh` ends with
+"/usr/prog/Python-3.8.2/bin/python3: not found" (plan Q8, harmless: OCFS's kernel sets the
+eMMC's clock from its device tree).
+
+**Not seen in this phase:** the first boot of a printer with no OpenCreator on userdata
+(phase 4b: first boot says that the root file system has no install steps and goes on to a
+login prompt; built, not run); the model question on the touchscreen (the printer's old
+`app_startup.sh` named the model); the plain Creator 5; an OCFS update's `/etc` merge on the
+printer (run on the build host against a sandbox only).
