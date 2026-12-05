@@ -12,7 +12,8 @@
 #   gpios-released   amendment A1's vector 11: after the flash /sys/class/gpio/gpio49 and gpio50
 #                    do not exist; BOOT0 (PB18) is low and reset (PB17) high, read from port
 #                    B's output register (0x13602040) when the tests' devmem is on the PATH
-#   klipper-ready    Klipper is ready afterwards and reports the mainboard's mcu_version
+#   klipper-ready    Klipper becomes ready afterwards (polled for up to 120 s: it restarts
+#                    after the flash) and reports the mainboard's mcu_version
 # The firmware comes from OCFS_MCU_HEX_DIR, else the first mcu-firmware/ folder with a
 # mainBoardGD.hex under /usr/data (OpenCreator's checkout).
 
@@ -25,6 +26,15 @@ result() { if [ "$2" = 0 ]; then echo "PASS $1${3:+: $3}"; else echo "FAIL $1${3
 CONTROL=$(ls -d /usr/prog/PROGRAM/control/[0-9]* 2>/dev/null | sort | tail -n 1)
 ISP=$CONTROL/ISPCommand
 
+# Klipper restarts after a flash: wait for it to report ready, up to OCFS_KLIPPER_WAIT s (120)
+wait_ready() {
+    n=0
+    while [ $n -lt "${OCFS_KLIPPER_WAIT:-120}" ]; do
+        curl -s -m 5 "$MR/printer/info" | grep -q '"state": *"ready"' && return 0
+        sleep 2; n=$((n + 2))
+    done
+    return 1
+}
 G=/sys/class/gpio
 exported() { e=; [ -e $G/gpio49 ] && e="$e 49"; [ -e $G/gpio50 ] && e="$e 50"; echo "${e:- none}"; }
 printf ':10000000000102030405060708090A0B0C0D0E0F00\n:00000001FF\n' > "$T/bad.hex"
@@ -53,9 +63,10 @@ else
         [ $(( (pat0 >> 18) & 1 )) = 0 ] && [ $(( (pat0 >> 17) & 1 )) = 1 ]
     fi && [ "$(exported)" = " none" ]
     result gpios-released $? "exported:$(exported)$pins"
+    wait_ready; ready=$?
     v=$(curl -s -m 5 "$MR/printer/objects/query?mcu=mcu_version" | sed -n 's/.*"mcu_version": *"\([^"]*\)".*/\1/p')
-    curl -s -m 5 "$MR/printer/info" | grep -q '"state": *"ready"' && [ -n "$v" ]
-    result klipper-ready $? "mcu_version '$v'"
+    [ $ready = 0 ] && [ -n "$v" ]
+    result klipper-ready $? "mcu_version '$v'; ready after ${n}s (exit $ready)"
 fi
 echo "CR5: $fails failed"
 [ $fails = 0 ]

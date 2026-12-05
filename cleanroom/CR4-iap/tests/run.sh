@@ -17,7 +17,8 @@
 #   oc-mcu-flash     oc-mcu-flash DIR (eBoard.hex, heaterBoard.hex, levelBoard.hex from Kalico's
 #                    build) exits 0; its log says "eboard: flashed", "eheaterboard: flashed",
 #                    "levelboard: flashed", and IAPCommand printed "STM32Write: success" three times
-#   klipper-ready    Klipper is ready afterwards and reports the three boards' mcu_version
+#   klipper-ready    Klipper becomes ready afterwards (polled for up to 120 s: it restarts
+#                    after the flash) and reports the three boards' mcu_version
 # The firmware comes from OCFS_MCU_HEX_DIR, else the first mcu-firmware/ folder with an
 # eBoard.hex under /usr/data (OpenCreator's checkout).
 
@@ -30,6 +31,15 @@ result() { if [ "$2" = 0 ]; then echo "PASS $1${3:+: $3}"; else echo "FAIL $1${3
 CONTROL=$(ls -d /usr/prog/PROGRAM/control/[0-9]* 2>/dev/null | sort | tail -n 1)
 IAP=$CONTROL/IAPCommand
 
+# Klipper restarts after a flash: wait for it to report ready, up to OCFS_KLIPPER_WAIT s (120)
+wait_ready() {
+    n=0
+    while [ $n -lt "${OCFS_KLIPPER_WAIT:-120}" ]; do
+        curl -s -m 5 "$MR/printer/info" | grep -q '"state": *"ready"' && return 0
+        sleep 2; n=$((n + 2))
+    done
+    return 1
+}
 refuse() {  # name, file: refused at once, before the port is touched
     s=$(cut -d. -f1 /proc/uptime)
     out=$("$IAP" "$2" /dev/ttyS5 2>&1); rc=$?
@@ -59,9 +69,10 @@ else
         grep -q "levelboard: flashed" "$T/flash.log" && [ "$n" -ge 3 ] && [ $rc = 0 ]
     result oc-mcu-flash $? "exit $rc; $(grep -E ': (flashed|FAILED)$|IAPCommand: (no |the board|flashing failed)' "$T/flash.log" | tail -n 6 | tr '\n' ' ')"
     q="mcu%20eboard=mcu_version&mcu%20eheaterboard=mcu_version&mcu%20levelboard=mcu_version"
+    wait_ready; ready=$?
     v=$(curl -s -m 5 "$MR/printer/objects/query?$q" | grep -o '"mcu_version": *"[^"]*"' | wc -l)
-    curl -s -m 5 "$MR/printer/info" | grep -q '"state": *"ready"' && [ "$v" -ge 3 ]
-    result klipper-ready $? "$v boards report a version"
+    [ $ready = 0 ] && [ "$v" -ge 3 ]
+    result klipper-ready $? "$v boards report a version; ready after ${n}s (exit $ready)"
 fi
 echo "CR4: $fails failed"
 [ $fails = 0 ]
