@@ -193,3 +193,28 @@ boot stage's upload); CR5 `oc-mcu-flash` and `klipper-ready` (the GD32H737 ROM b
 BOOT0 and reset from the SoC's port B); CR5 `gpios-released` and CR6 `v5-pins`, `v6-clock-bit`
 (they pass now, and become stronger with the X2600's GPIO registers and 0x12200FE0 modelled);
 CR1 `model-prompt` on the real screen (`OCFS_TEST_SCREEN=1`, needs the touch emulation).
+
+### Rerun, 2026-12-04 (later): the chips' boot loaders in the emulator, two clean-room fixes
+
+The same printer, restarted whole on a scribbler that models the Creator 5's chip boot
+loaders (the GD32H737's ROM loader with BOOT0 and reset from the SoC's PB18 and PB17, the
+N32 boards' boot stage upload), the X2600's input pulls and its GPIO quick-configuration
+registers. All four chips ran **emulated** (their real firmware in an emulated processor),
+which the flash tests need. Root file system rebuilt at OCFS 867387b: `cmd_jpeg_display`
+writes 0xFF in a pixel's fourth byte whatever the frame buffer reports, and CR2's `modes`
+accepts a kept `wpa_supplicant.conf` with mode 600. No speed-ups.
+
+| Part | Result | Vectors |
+|---|---|---|
+| CR1 start-up | **pass** | all 14 |
+| CR2 usershare | **pass** | all 9, `modes` included |
+| CR3 defaults | **pass** | all 7 (CR3 print not run again) |
+| CR4 `IAPCommand` | **pass; one timing finding** | the four refusals; `oc-mcu-flash`: exit 0, "eboard: flashed", "eheaterboard: flashed", "levelboard: flashed". `klipper-ready` passed in the second of two runs. In the first it failed: the three boards reported their versions, but Klipper was not yet "ready" at the moment the test asked, right after `oc-mcu-flash` returned |
+| CR5 `ISPCommand` | **pass** | `refuse-bad-hex`, `oc-mcu-flash` (exit 0, "mainboard: flashed", verified), `gpios-released` (none exported; BOOT0 low, reset high), `klipper-ready` (`mcu_version` d949eb53) |
+| CR6 `soc_mcu.ko` | **pass** | 7 run (`v5-pins`, `v6-clock-bit` included); vector 7 skipped in this boot, passed earlier |
+| CR8 `cmd_pwm` | **pass** | all 12 |
+| CR8 `cmd_jpeg_display` | **pass** | `jpeg-test`, `jpeg-stage0`, `jpeg-j3`, `jpeg-j4`, `jpeg-j5` with the expected hashes; `jpeg-missing`, `jpeg-broken`; `jpeg-speed` 141 ms a frame (emulated, information only) |
+
+After the flashes the printer was stopped and started: Klipper ready with all four chips
+running the programs the flashers wrote. Nothing is left blocked by an emulator gap except
+CR1's `model-prompt` on the real screen (`OCFS_TEST_SCREEN=1`).
