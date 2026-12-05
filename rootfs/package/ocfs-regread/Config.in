@@ -1,0 +1,8 @@
+config BR2_PACKAGE_OCFS_REGREAD
+	bool "ocfs-regread"
+	help
+	  A read-only register reader for OCFS's on-target tests
+	  (CR6's vectors read GPIO port B and a clock register). It is
+	  installed as /usr/libexec/ocfs-tests/devmem, which only
+	  ocfs-run-tests puts on the PATH, and it refuses to write. See
+	  rootfs/README.md, "No devmem".

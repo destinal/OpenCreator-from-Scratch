@@ -12,7 +12,20 @@ mkdir -p "$T/usr/prog" "$T/usr/data" "$T/opt"
 
 # the root is read-only: dhcpcd's lease folder goes to /tmp with the rest of /var's
 # changing state (Buildroot's skeleton links /var/log, /var/tmp, ... the same way)
-[ -e "$T/var/db" ] || ln -s ../tmp "$T/var/db"
+# (the dhcpcd package makes /var/db a folder: replaced)
+rm -rf "$T/var/db"
+ln -s ../tmp "$T/var/db"
+
+# the random seed is kept on userdata (etc/default/seedrng), so Buildroot's S01seedrng runs
+# after S21userdata
+if [ -f "$T/etc/init.d/S01seedrng" ]; then
+    mv "$T/etc/init.d/S01seedrng" "$T/etc/init.d/S22seedrng"
+fi
+
+# no modules in the root file system (they are on usershare, loaded by path): an empty
+# modules.dep, so that mdev's coldplug modprobe finds nothing instead of complaining
+mkdir -p "$T/lib/modules/5.10.186+"
+: > "$T/lib/modules/5.10.186+/modules.dep"
 
 # what this system is
 ver=${OCFS_VERSION:-0.0.0-dev}

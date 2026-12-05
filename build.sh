@@ -280,7 +280,7 @@ stage_package() {
 case "${1:-}" in
 --list)
     for s in $STAGES; do
-        case $s in fetch|toolchain|kernel|modules|package) st=works ;; rootfs) st="written, first build not finished" ;; *) st="not yet" ;; esac
+        case $s in fetch|toolchain|kernel|modules|rootfs|package) st=works ;; *) st="not yet" ;; esac
         printf '%-10s %s\n' "$s" "$st"
     done
     exit 0 ;;

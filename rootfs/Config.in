@@ -1,1 +1,2 @@
 source "$BR2_EXTERNAL_OCFS_PATH/package/ocfs-cleanroom/Config.in"
+source "$BR2_EXTERNAL_OCFS_PATH/package/ocfs-regread/Config.in"

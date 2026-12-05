@@ -1,7 +1,7 @@
 # The OCFS root file system
 
-`./build.sh rootfs` builds `out/rootfs.squashfs`, the read-only root file system written to
-the `rootfs` and `rootfs2` partitions (100 MiB each). It is built with
+`./build.sh rootfs` builds `out/rootfs.squashfs` (about 11 MiB, zstd), the read-only root file
+system written to the `rootfs` and `rootfs2` partitions (100 MiB each). It is built with
 [Buildroot](https://buildroot.org) 2026.02.3 (the current LTS, pinned in `sources.lock`),
 with this folder as a `BR2_EXTERNAL` tree and Ingenic's r6.0.0 MIPS toolchain as an external
 toolchain.
@@ -29,10 +29,10 @@ toolchain.
 | | |
 |---|---|
 | init | BusyBox init, `/etc/init.d/rcS` running `S??*` in order, mdev |
-| shell and tools | BusyBox 1.37 with Buildroot's configuration and `busybox.fragment`: no `devmem` (see below), plus `ntpd`, `taskset`, `timeout` and the other applets OpenCreator's scripts call |
+| shell and tools | BusyBox 1.37 with Buildroot's configuration and `busybox.fragment`: no `devmem` (see below), plus `ntpd`, `taskset`, `timeout` and the other applets OpenCreator's scripts call, and `stat`, `pgrep`, `pkill`, `modinfo`, `nc`, `rfkill` and a few more everyday tools |
 | storage | e2fsprogs (`mkfs.ext4`, `fsck.ext4`, `resize2fs`, ...), util-linux (`fdisk`, `sfdisk`, `blkid`, `lsblk`, `partx`, ...) |
 | network | wpa_supplicant (nl80211, control socket, `wpa_cli`), `iw`, wireless-regdb, dhcpcd, BusyBox `udhcpc`, dropbear (SSH), curl with OpenSSL and CA certificates |
-| libraries | glibc 2.33 and the GCC 12.1 runtime (toolchain), OpenSSL 3, zlib, libjpeg-turbo |
+| libraries | glibc 2.33 and the GCC 12.1 runtime (toolchain: libgcc, libatomic, libstdc++, and also libgomp and libgfortran, which Buildroot's toolchain check wants declared because the toolchain has them), OpenSSL 3, zlib, libjpeg-turbo |
 | OCFS | the init scripts and `mount_mmc_ext4.sh` (`overlay/`), the clean-room parts (below) |
 
 Not in it, on purpose: FlashForge's kernel modules (no `/module_driver`, which the build
@@ -44,7 +44,13 @@ ustreamer, plan Q6), Python (OpenCreator uses its own python-hf).
 byte into kernel memory at an address that only fits those kernels. OCFS's kernel has
 `ieee754=relaxed` built in instead, so Entware's legacy-NaN programs run as they are. Without
 the applet, a stray `busybox devmem` fails instead of corrupting the kernel. The build
-checks that no `devmem` is installed.
+checks that no `devmem` is installed in a folder on the PATH.
+
+The on-target tests need to read registers (CR6's vectors read GPIO port B and a clock
+register). For them the package `package/ocfs-regread` builds a small reader of our own
+(`regread.c`, MIT), installed as `/usr/libexec/ocfs-tests/devmem`. Only `ocfs-run-tests` puts
+that folder on the PATH. It maps `/dev/mem` read-only and refuses a value to write, so
+nothing can change memory through it.
 
 ## Start-up
 
@@ -56,13 +62,15 @@ The same mount points and the same start-up order as the system OpenCreator was 
 | `S01syslogd`, `S02klogd`, `S02sysctl` | Buildroot's |
 | `S09usershare` | `mount_mmc_ext4.sh usershare /usr/prog/` |
 | `S10bootlogo` | unblanks the frame buffer, draws `/usr/prog/logo.jpeg` (else `/etc/logo.jpeg`) with `cmd_jpeg_display` (CR8) when that is installed, backlight on |
-| `S10mdev` | Buildroot's (mdev as hotplug daemon, module coldplug) |
+| `S10mdev` | Buildroot's (mdev as hotplug daemon, module coldplug; the root file system has an empty `modules.dep`, so it loads nothing) |
+| `S11modules` | Buildroot's (loads what `/etc/modules-load.d` lists: nothing) |
 | `S11earlyhook` | runs `/usr/prog/module/driver.sh` if present: OpenCreator's early hook (mounts `/usr/data`, runs a recovery stick's script, starts OpenCreator) |
-| `S20seedrng` | Buildroot's |
 | `S21userdata` | `mount_mmc_ext4.sh userdata /usr/data/` (skipped if the early hook mounted it) |
 | `S22firstboot` | when `/usr/prog` has no `app_startup.sh`: runs OCFS's first-boot program `/usr/share/ocfs/firstboot/firstboot.sh` (phase 4; until then it says that there is none) |
+| `S22seedrng` | Buildroot's `S01seedrng`, moved after `S21userdata` by `post-build.sh`: the random seed is kept in `/usr/data/ocfs/seedrng` (`/etc/default/seedrng`) |
 | `S40network` | Buildroot's (`lo`) |
 | `S41dhcpcd` | Buildroot's (DHCP on any interface until `app_startup.sh` stops it, as on stock) |
+| `S50crond` | BusyBox's (no jobs of OCFS's own) |
 | `S50dropbear` | SSH. Host keys are made on the printer at its first start and kept in `/usr/data/ocfs/dropbear`. SFTP uses Entware's `/opt/libexec/sftp-server`, which OpenCreator installs, so OpenCreator's `06-sftp.sh` has nothing to patch |
 | `S99appstartup` | runs `/usr/prog/app_startup.sh` (CR1) once with `/bin/sh`, in the background |
 
@@ -112,6 +120,7 @@ the seed at `usershare/modules/` by `post-build.sh`.
 | `busybox.fragment` | BusyBox applets on top of Buildroot's configuration |
 | `dropbear-localoptions.h` | dropbear's SFTP server path |
 | `overlay/` | the init scripts and `mount_mmc_ext4.sh` |
-| `post-build.sh` | mount points, `/etc/os-release`, the module seed, checks (no `/module_driver`, no `devmem`) |
+| `post-build.sh` | mount points, `/etc/os-release`, `/var/db` on tmpfs, `S22seedrng`, the empty `modules.dep`, the module seed, the tests, checks (no `/module_driver`, no `devmem`) |
 | `package/ocfs-cleanroom/` | the clean-room parts' build |
+| `package/ocfs-regread/` | the tests' read-only register reader |
 | `external.desc`, `external.mk`, `Config.in` | the `BR2_EXTERNAL` tree |

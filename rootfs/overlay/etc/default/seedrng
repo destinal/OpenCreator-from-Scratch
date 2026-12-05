@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+# The random seed is kept on userdata: the root file system is read-only. The script that
+# uses it runs after userdata is mounted (S22seedrng; rootfs/post-build.sh moves it there).
+SEEDRNG_ARGS="--seed-dir=/usr/data/ocfs/seedrng"

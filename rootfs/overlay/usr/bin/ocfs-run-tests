@@ -18,6 +18,8 @@ LOGS=/tmp/ocfs-tests
 destructive=0
 [ "$1" = --destructive ] && { destructive=1; shift; }
 mkdir -p "$LOGS"
+# the tests' own helpers (a read-only register reader named devmem): on the PATH only here
+PATH=$PATH:/usr/libexec/ocfs-tests; export PATH
 
 if [ $# -gt 0 ]; then parts=$*; else
     parts=$(cd "$DIR" 2>/dev/null && for d in */; do [ -f "$d/run.sh" ] && echo "${d%/}"; done)
