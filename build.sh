@@ -15,16 +15,20 @@
 #              tree), ieee754=relaxed built in -> out/xImage, kernel.config, System.map
 #   modules    8821cu.ko (morrownr, power_on=<pin>), gt9xx_touch.ko (SDK), soc_mcu.ko once
 #              the clean room has written CR6 -> out/modules/
+#   python     python-hf for the c5 target with build-python-13 (Python 3.13, Klippy's
+#              packages, Kalico's c_helper.so) -> out/seed/stack/python-hf-c5-release.zip
+#   kalico     Kalico's host tree and OpenCreator's files at their pinned commits, each as
+#              a small repository first boot clones from -> out/seed/stack/*.git
+#   chips      Kalico for the printer's four controller chips, from the commit OpenCreator
+#              names for them, with Arm's GNU toolchain 13.2.Rel1 -> out/seed/mcu/ (the four
+#              .hex files, SHA256SUMS, VERSION), which the printer flashes at power-on
+#   firstboot  OpenCreator's installer steps from pinned sources -> out/seed/installer/
+#   stack      GrumpyScreen, ustreamer and Moonraker's two compiled Python packages, from
+#              source -> out/seed/stack/, out/seed/installer/soc/wheels/
 #   rootfs     Buildroot 2026.02.3 (LTS) with Ingenic's r6.0.0 toolchain as external
 #              toolchain, rootfs/ as BR2_EXTERNAL (OpenCreator's mount points and start-up
-#              order, our init scripts, the clean-room parts) -> out/rootfs.squashfs
-#   python     python-hf for the c5 target with build-python-13 -> out/python-hf-c5.tar.gz
-#   kalico     Kalico host tree (klippy) and the four chips' firmware (eBoard, heaterBoard,
-#              levelBoard, mainBoardGD) at the pinned commit
-#   stack      Moonraker, Fluidd, Mainsail, nginx, ustreamer, mjpg-streamer, GrumpyScreen
-#   firstboot  the first-boot seed from pinned sources (OpenCreator's installer steps; later
-#              the stack and python-hf) -> out/seed/, which the rootfs stage puts at
-#              /usr/share/ocfs/seed/ beside firstboot/ and the clean-room parts
+#              order, our init scripts, the clean-room parts, first boot and out/seed/ as
+#              /usr/share/ocfs/seed/) -> out/rootfs.squashfs
 #   package    out/OCFS-creator5-<version>.ingenic (ingenic/pack.py)
 #
 # Load: builds run under `nice -n 19` with at most -j4 (JOBS=); one stage at a time.
@@ -39,7 +43,7 @@ OUT=${OUT:-$TOP/out}
 JOBS=${JOBS:-4}
 VERSION=${OCFS_VERSION:-0.0.0-dev}
 NICE="nice -n 19"
-STAGES="fetch toolchain boot kernel modules rootfs python kalico stack firstboot package"
+STAGES="fetch toolchain boot kernel modules python kalico chips firstboot stack rootfs package"
 
 say() { printf '%s\n' "ocfs: $*"; }
 die() { printf '%s\n' "ocfs: error: $*" >&2; exit 1; }
@@ -113,8 +117,6 @@ stage_toolchain() {
     say "toolchain: $T"
 }
 
-todo() { say "$1: not written yet (phase 2) - $2"; return 0; }
-
 # ---- the SPL (phase 6) ----
 # Ingenic's U-Boot 2013.07 from the SDK, configuration x2600e_base_ota_xImage_msc0: an SPL
 # that starts Linux itself (no U-Boot proper is used at boot), reads the `ota` partition
@@ -184,7 +186,9 @@ host_tools() {
     printf '#!/bin/sh\nexec python3 "%s" "$@"\n' "$TOP/boot/tools/mkimage.py" > "$WORK/hostbin/mkimage"
     chmod +x "$WORK/hostbin/mkimage"
 }
-kmake() { PATH=$TC_BIN:$WORK/hostbin:$PATH $NICE make -C "$KSRC" O="$KOUT" ARCH=mips CROSS_COMPILE=mips-xburst2-linux-gnu- "$@"; }
+# (the kernel's banner names who built it, where and when: fixed, so that a build says
+# nothing about the build machine and two builds of the same sources agree)
+kmake() { PATH=$TC_BIN:$WORK/hostbin:$PATH KBUILD_BUILD_USER=ocfs KBUILD_BUILD_HOST=ocfs KBUILD_BUILD_TIMESTAMP="${OCFS_BUILD_DATE:-Thu Jan  1 00:00:00 UTC 2026}" KBUILD_BUILD_VERSION=1 $NICE make -C "$KSRC" O="$KOUT" ARCH=mips CROSS_COMPILE=mips-xburst2-linux-gnu- "$@"; }
 
 apply_patch() {  # TREE PATCH: once (a patch that reverses cleanly is in already)
     patch -d "$1" -p1 -R --dry-run -s -f < "$2" >/dev/null 2>&1 && return 0
@@ -240,8 +244,10 @@ stage_kernel() {
 }
 
 modmake() {  # DIR [make variables...]: an out-of-tree module against $KOUT
+    # (an out-of-tree module's __FILE__ is its absolute path on the build machine: made
+    # relative to the module's folder)
     d=$1; shift
-    kmake M="$d" "$@" modules
+    kmake M="$d" KCFLAGS="-ffile-prefix-map=$d/=" "$@" modules
 }
 
 stage_modules() {
@@ -313,12 +319,261 @@ stage_rootfs() {
     sed 's/^/    /' "$BR_OUT/target/usr/share/ocfs/cleanroom.txt" 2>/dev/null || true
     say "rootfs: $OUT/rootfs.squashfs ($size bytes)"
 }
-stage_python()    { todo python "build-python-13 ./build.sh c5 with KALICO_REF from sources.lock"; }
-stage_kalico()    { todo kalico "Kalico klippy at the pinned commit; chip builds (OpenCreator's mcu-firmware configs)"; }
-stage_stack()     { todo stack "Moonraker checkout + venv recipe, Fluidd/Mainsail release zips, nginx, ustreamer (creator5 branch), mjpg-streamer, GrumpyScreen"; }
+# ---- the stack's seed (phase 4b) ----
+# What a printer with no OpenCreator on its user data gets from OCFS itself, so that its
+# first boot needs no network: out/seed/stack/, which the rootfs stage puts at
+# /usr/share/ocfs/seed/stack/ (firstboot/steps/install.sh installs from there).
+
+# python-hf: Python 3.13 with Klippy's packages and Kalico's c_helper.so, by the modding
+# group's own recipe (build-python-13, MIT, pinned), with OCFS's toolchain download and the
+# pinned Kalico commit. The recipe checks its sources against its own sources.txt, trains
+# the interpreter and runs its tests under the build host's qemu-mipsel (user mode).
+stage_python() {
+    fetch_one build-python-13; fetch_one kalico-c5
+    f=$DL/mips-xburst2-linux-toolchain-r6.0.0.tar.bz2
+    [ -f "$f" ] || fetch_one mips-xburst2-toolchain
+    P=$WORK/python
+    mkdir -p "$OUT/seed/stack"
+    # c_helper.so is built from Kalico's klippy/chelper: python-hf is built again when that
+    # folder changes, not at every Kalico commit (a Klippy-only change leaves it as it is)
+    chelper=$(git -C "$DL/kalico-c5" rev-parse "$(lock_get kalico-c5 3):klippy/chelper")
+    stamp="$(lock_get build-python-13 3) $chelper"
+    # (a build from before the stamp named the folder: its Kalico commit has the same one?)
+    old=$(cat "$P/built" 2>/dev/null || true)
+    case $old in
+    "$(lock_get build-python-13 3) "*)
+        oc=${old#* }
+        if [ "$oc" != "$chelper" ] && [ "$(git -C "$DL/kalico-c5" rev-parse "$oc:klippy/chelper" 2>/dev/null)" = "$chelper" ]; then
+            echo "$stamp" > "$P/built"
+        fi ;;
+    esac
+    if [ "$(cat "$P/built" 2>/dev/null)" = "$stamp" ] && [ -f "$P/src/out/python-hf-c5.tar.gz" ]; then
+        say "python: already built from the pinned recipe and Kalico (remove $P/built to build again)"
+        python_zip
+        return 0
+    fi
+    rm -rf "$P/src" "$P/built"; mkdir -p "$P/src" "$P/cache/downloads"
+    (cd "$DL/build-python-13" && git archive --format=tar HEAD) | tar -xf - -C "$P/src"
+    ln -sf "$f" "$P/cache/downloads/$(basename "$f")"
+    chmod +x "$P/src/tests"/*.sh     # the recipe runs them by path
+    # The build machine's own Python 3.13, which the recipe needs to cross-build CPython.
+    # Built here, where the recipe looks for it, without the ssl and hashlib modules: a
+    # build host's OpenSSL can be newer than this Python's _ssl.c compiles against
+    # (OpenSSL 4), and nothing in the cross build uses them.
+    if [ ! -x "$P/cache/hostpy/bin/python3.13" ]; then
+        line=$(grep '^Python-3\.13\.[0-9]*\.tar\.xz ' "$P/src/sources.txt") || die "python: no Python source in the recipe's sources.txt"
+        # shellcheck disable=SC2086
+        set -- $line
+        t=$P/cache/downloads/$1
+        [ -f "$t" ] || { curl -fsSL --retry 3 -o "$t.part" "$3"; mv "$t.part" "$t"; }
+        [ "$(sha256_of "$t")" = "$2" ] || die "python: checksum mismatch ($t)"
+        say "python: the build machine's Python ($1)"
+        rm -rf "$P/cache/hostpy-src" "$P/cache/hostpy"; mkdir -p "$P/cache/hostpy-src"
+        tar -xJf "$t" -C "$P/cache/hostpy-src" --strip-components=1
+        (cd "$P/cache/hostpy-src" &&
+            ./configure --prefix="$P/cache/hostpy" --without-ensurepip py_cv_module__ssl=n/a py_cv_module__hashlib=n/a >/dev/null &&
+            $NICE make -j"$JOBS" && $NICE make install) > "$P/hostpy.log" 2>&1 ||
+            { rm -rf "$P/cache/hostpy"; die "python: the build machine's Python failed, see $P/hostpy.log"; }
+    fi
+    test=; command -v qemu-mipsel >/dev/null 2>&1 || command -v qemu-mipsel-static >/dev/null 2>&1 || test=--no-test
+    say "python: build-python-13 c5 (nice, -j$JOBS; about an hour the first time), log in $P/build.log"
+    # The cross build must not see the build machine's own libraries through pkg-config
+    # (readline, ncurses: CPython's configure would switch those modules on and fail).
+    mkdir -p "$P/no-pkgconfig"
+    (cd "$P/src" && WORK=$P/cache J=$JOBS KALICO_DIR=$DL/kalico-c5 PKG_CONFIG_LIBDIR=$P/no-pkgconfig PKG_CONFIG_PATH= \
+        $NICE bash ./build.sh c5 $test) > "$P/build.log" 2>&1 ||
+        die "python: the build failed, see $P/build.log"
+    grep -q "$(lock_get kalico-c5 3)" "$P/src/out/BUILDINFO-c5" || die "python: c_helper.so is not from the pinned Kalico commit"
+    echo "$stamp" > "$P/built"
+    python_zip
+}
+# The bundle as the release zip OpenCreator's install-python.sh takes (the .tar.gz, its
+# checksum, the build record), with the build machine's folder names taken out of it
+# (rootfs/scrub-build-paths.py: they are in configuration records and assertion texts).
+python_zip() {
+    P=$WORK/python
+    Z=$P/zip; rm -rf "$Z"; mkdir -p "$Z"
+    python3 "$TOP/rootfs/scrub-build-paths.py" "$P/src/out/python-hf-c5.tar.gz" "$Z/python-hf-c5.tar.gz" \
+        "$P" "$TOP" "$DL" "${HOME:-$TOP}" || die "python: could not clean the bundle of build paths"
+    (cd "$Z" && sha256sum python-hf-c5.tar.gz > python-hf-c5.tar.gz.sha256)
+    sed "s|$TOP|/ocfs-build|g; s|${HOME:-$TOP}|/ocfs-build|g" "$P/src/out/BUILDINFO-c5" > "$Z/BUILDINFO-c5"
+    rm -f "$OUT/seed/stack/python-hf-c5-release.zip"
+    (cd "$Z" && python3 -m zipfile -c "$OUT/seed/stack/python-hf-c5-release.zip" \
+        python-hf-c5.tar.gz python-hf-c5.tar.gz.sha256 BUILDINFO-c5)
+    # which klippy/chelper the bundle's c_helper.so was built from (first boot checks the
+    # seed's Kalico against it before it hands that file out)
+    git -C "$DL/kalico-c5" rev-parse "$(lock_get kalico-c5 3):klippy/chelper" > "$OUT/seed/stack/python-hf-chelper-tree"
+    say "python: $OUT/seed/stack/python-hf-c5-release.zip ($(wc -c < "$OUT/seed/stack/python-hf-c5-release.zip") bytes)"
+}
+# A pinned checkout as a small repository to clone from on the printer: one commit, on the
+# branch OpenCreator's installer asks for, so its own steps clone it as they would GitHub.
+seed_repo() {  # NAME BRANCH DEST
+    fetch_one "$1"
+    ver=$(lock_get "$1" 3)
+    git -C "$DL/$1" branch -q -f ocfs-pin "$ver"
+    rm -rf "$3"; git init -q --bare "$3"
+    git -C "$3" fetch -q --depth 1 "file://$DL/$1" "ocfs-pin:refs/heads/$2"
+    git -C "$3" symbolic-ref HEAD "refs/heads/$2"
+    git -C "$3" gc -q --prune=now
+    [ "$(git -C "$3" rev-parse HEAD)" = "$ver" ] || die "$1: the seed repository is not at $ver"
+    # (FETCH_HEAD names the build machine's folder it was fetched from)
+    rm -rf "$3/hooks" "$3/description" "$3/info/exclude" "$3/FETCH_HEAD"
+}
+
+# Kalico's host tree and OpenCreator's files (LoopScript, the printer's configuration, the
+# four chips' firmware as the modding group publishes it in opencreator-fs/mcu-firmware).
+# The chips' firmware is built by the stage `chips`.
+stage_kalico() {
+    S=$OUT/seed/stack; mkdir -p "$S"
+    seed_repo kalico-c5 something "$S/kalico.git"
+    seed_repo opencreator-fs main "$S/opencreator-fs.git"
+    say "kalico: $S/kalico.git ($(du -sk "$S/kalico.git" | cut -f1) KiB), $S/opencreator-fs.git ($(du -sk "$S/opencreator-fs.git" | cut -f1) KiB)"
+}
+
+# ---- the four controller chips' firmware (docs/plan.md Q33) ----
+# Kalico built for the mainboard (GD32H737), the eBoard and heaterBoard (N32G455) and the
+# levelBoard (N32G430) by Kalico's own update maker (scripts/build_c5_update.py build), which
+# also checks each image: its configuration, that it lies inside the board's application
+# area (above FlashForge's boot stage on the three Nations boards) and its reset vector.
+# The commit is the one OpenCreator's own files name for the chips, so the printer's chips
+# report the version OpenCreator's updater expects and it leaves them alone. Built in a
+# clone without tags, as Kalico's notes ask: the version is then the bare commit.
+ARM_TC=arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi
+stage_chips() {
+    fetch_one kalico-c5-mcu; fetch_one opencreator-fs
+    f=$DL/arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz
+    [ -f "$f" ] || fetch_one arm-gnu-toolchain
+    C=$WORK/chips
+    A=$C/toolchain/$ARM_TC/bin
+    if [ ! -x "$A/arm-none-eabi-gcc" ]; then
+        say "chips: unpacking Arm's toolchain"
+        rm -rf "$C/toolchain"; mkdir -p "$C/toolchain"; $NICE tar -xJf "$f" -C "$C/toolchain"
+    fi
+    ver=$(lock_get kalico-c5-mcu 3)
+    want=$(git -C "$DL/opencreator-fs" show "$(lock_get opencreator-fs 3):mcu-firmware/VERSION" | tr -d ' \r\n')
+    case $ver in
+    "$want"*) [ ${#want} -ge 7 ] || die "chips: opencreator-fs names no usable chip version ('$want')" ;;
+    *) die "chips: sources.lock pins Kalico $ver for the chips, opencreator-fs's mcu-firmware/VERSION says $want" ;;
+    esac
+    M=$OUT/seed/mcu
+    stamp="$ver $ARM_TC"
+    if [ "$(cat "$C/built" 2>/dev/null)" != "$stamp" ] || [ ! -f "$C/live/SHA256SUMS" ]; then
+        rm -rf "$C/src" "$C/build" "$C/live" "$C/built"; mkdir -p "$C/build" "$C/live"
+        git clone -q --no-tags "file://$DL/kalico-c5-mcu" "$C/src"
+        git -C "$C/src" -c advice.detachedHead=false checkout -q "$ver"
+        git -C "$C/src" config core.abbrev "${#want}"
+        for b in eBoard heaterBoard levelBoard mainBoardGD; do
+            say "chips: $b"
+            (cd "$C/src" && PATH=$A:$PATH $NICE python3 scripts/build_c5_update.py build --board "$b" \
+                --output-dir "$C/build/$b" --jobs "$JOBS") > "$C/build-$b.log" 2>&1 ||
+                die "chips: $b did not build or did not pass Kalico's checks, see $C/build-$b.log"
+            v=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$C/build/$b/klipper.dict")
+            [ "$v" = "$want" ] || die "chips: $b would report version '$v', not '$want'"
+            cp "$C/build/$b/$b.hex" "$C/live/$b.hex"
+        done
+        (cd "$C/live" && sha256sum eBoard.hex heaterBoard.hex levelBoard.hex mainBoardGD.hex > SHA256SUMS)
+        echo "$want" > "$C/live/VERSION"
+        echo "$stamp" > "$C/built"
+    else
+        say "chips: already built from the pinned Kalico (remove $C/built to build again)"
+    fi
+    # nothing of the build machine in the images
+    if grep -l -a -F -e "$TOP" -e "${HOME:-$TOP}" "$C/live"/*.hex >/dev/null 2>&1; then die "chips: an image names a build folder"; fi
+    rm -rf "$M"; mkdir -p "$M"
+    cp "$C/live"/*.hex "$C/live/SHA256SUMS" "$C/live/VERSION" "$M/"
+    # for the record: are they, byte for byte, the builds OpenCreator publishes?
+    same=0
+    for b in eBoard heaterBoard levelBoard mainBoardGD; do
+        if git -C "$DL/opencreator-fs" show "$(lock_get opencreator-fs 3):mcu-firmware/$b.hex" | cmp -s - "$M/$b.hex"; then same=$((same + 1)); fi
+    done
+    say "chips: $M (Kalico $want; $same of 4 images are byte for byte OpenCreator's published builds)"
+}
+
+# The screen, the camera streamer and Moonraker's two compiled packages, from source.
+stage_stack() {
+    [ -x "$TC_BIN/mips-xburst2-linux-gnu-gcc" ] || stage_toolchain
+    S=$OUT/seed/stack; mkdir -p "$S"
+    cross=$TC_BIN/mips-xburst2-linux-gnu-
+
+    # GrumpyScreen (GPL-3.0): the modding group's fork with its submodules (LVGL, its drivers,
+    # libhv, fmt), by its own Makefile. Linked against the printer's glibc, with the C++
+    # library inside (the modding group's own build is a static musl one).
+    fetch_one grumpyscreen
+    git -C "$DL/grumpyscreen" submodule -q update --init --depth 1 2>/dev/null ||
+        git -C "$DL/grumpyscreen" submodule -q update --init
+    G=$WORK/grumpyscreen; rm -rf "$G"; mkdir -p "$G"
+    (cd "$DL/grumpyscreen" && git archive --format=tar HEAD) | tar -xf - -C "$G"
+    for m in $(git -C "$DL/grumpyscreen" config -f .gitmodules --get-regexp 'submodule\..*\.path' | cut -d' ' -f2); do
+        (cd "$DL/grumpyscreen/$m" && git archive --format=tar HEAD) | tar -xf - -C "$G/$m"
+    done
+    gver=$(lock_get grumpyscreen 3)
+    say "stack: GrumpyScreen $(echo "$gver" | cut -c1-8) (nice, -j$JOBS)"
+    ( cd "$G" && export CROSS_COMPILE="$cross" GUPPYSCREEN_VERSION="$gver" GUPPYSCREEN_BRANCH=main &&
+      $NICE make -s wpaclient && $NICE make -s libhv.a &&
+      $NICE make -s -j"$JOBS" LDFLAGS='-Wl,--gc-sections -static-libstdc++ -static-libgcc -lm -L$(DEPS_LIB_DIR) -l:libhv.a -l:libatomic.a -lpthread -l:libwpa_client.a -lstdc++fs'
+    ) > "$WORK/grumpyscreen.log" 2>&1 || die "stack: GrumpyScreen failed, see $WORK/grumpyscreen.log"
+    mkdir -p "$S/grumpyscreen"
+    # (its assertion texts name the toolchain's folder on the build machine: taken out)
+    python3 "$TOP/rootfs/scrub-build-paths.py" "$G/build/bin/grumpyscreen" "$S/grumpyscreen/grumpyscreen" "$TOP" "${HOME:-$TOP}" >/dev/null ||
+        die "stack: could not clean GrumpyScreen of build paths"
+    chmod 755 "$S/grumpyscreen/grumpyscreen"
+    echo "$gver" > "$S/grumpyscreen/COMMIT"
+
+    # ustreamer (GPL-3.0): the modding group's creator5 branch, by its own c5/build.sh
+    # (static, with libevent and libjpeg, which it fetches and checks itself).
+    fetch_one ustreamer-c5
+    U=$WORK/ustreamer; rm -rf "$U/src"; mkdir -p "$U/src" "$U/build"
+    (cd "$DL/ustreamer-c5" && git archive --format=tar HEAD) | tar -xf - -C "$U/src"
+    sed -i "s/-j8/-j$JOBS/g" "$U/src/c5/build.sh"
+    say "stack: ustreamer $(lock_get ustreamer-c5 3 | cut -c1-8)"
+    ( cd "$U/src/c5" && INGENIC_TOOLCHAIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0 WORK=$U/build \
+        $NICE bash ./build.sh ) > "$WORK/ustreamer.log" 2>&1 || die "stack: ustreamer failed, see $WORK/ustreamer.log"
+    mkdir -p "$S/ustreamer"
+    cp "$U/src/c5/dist/ustreamer" "$S/ustreamer/ustreamer"
+    lock_get ustreamer-c5 3 > "$S/ustreamer/COMMIT"
+
+    # Moonraker's Pillow and streaming-form-data for python-hf, cross-built the way
+    # build-python-13's wheels.sh does it (the build machine's Python 3.13 told it is the
+    # target), from pinned files. They go where OpenCreator's installer looks for them.
+    P=$WORK/python
+    [ -x "$P/cache/hostpy/bin/python3.13" ] && [ -f "$S/python-hf-c5-release.zip" ] || die "stack: build python first (./build.sh python)"
+    B=$WORK/wheels; rm -rf "$B"; mkdir -p "$B/tools" "$B/stage" "$B/xsys" "$B/out" "$B/none"
+    for n in pypi-pip pypi-setuptools pypi-wheel pypi-pybind11 pypi-cython pillow streaming-form-data; do fetch_one "$n"; done
+    for n in pypi-pip pypi-setuptools pypi-wheel pypi-pybind11 pypi-cython; do
+        python3 -m zipfile -e "$DL/$(basename "$(lock_get "$n" 4)")" "$B/tools"
+    done
+    tar -xzf "$P/src/out/python-hf-c5.tar.gz" -C "$B/stage"
+    PH=$B/stage/python-hf
+    cfg=$(ls "$PH"/lib/python3.13/_sysconfigdata__*.py | head -n 1)
+    sed "s#/usr/data/python-hf#$PH#g" "$cfg" > "$B/xsys/$(basename "$cfg")"
+    for n in pillow streaming-form-data; do
+        sd=$DL/$(basename "$(lock_get "$n" 4)")
+        say "stack: wheel of $(basename "$sd")"
+        env _PYTHON_HOST_PLATFORM=linux-mips _PYTHON_SYSCONFIGDATA_NAME="$(basename "$cfg" .py)" \
+            PYTHONPATH="$B/xsys:$B/tools" CC="${cross}gcc -march=xburst2" AR="${cross}ar" \
+            LDSHARED="${cross}gcc -shared -fPIC -L$PH/lib -Wl,-rpath,/usr/data/python-hf/lib" \
+            CFLAGS="-O2 -I$PH/include -ffile-prefix-map=$WORK=/ocfs-build" LDFLAGS="-L$PH/lib" SKIP_CYTHON=1 \
+            PKG_CONFIG_LIBDIR="$B/none" PKG_CONFIG_PATH= \
+            $NICE "$P/cache/hostpy/bin/python3.13" -m pip wheel -q --no-deps --no-build-isolation --no-cache-dir --no-index \
+            -w "$B/out" -C platform-guessing=disable -C xcb=disable "$sd" > "$B/$n.log" 2>&1 ||
+            die "stack: the wheel of $n failed, see $B/$n.log"
+    done
+    for whl in "$B"/out/*.whl; do
+        rm -rf "$B/check"; mkdir -p "$B/check"; python3 -m zipfile -e "$whl" "$B/check"
+        for so in $(find "$B/check" -name '*.so'); do
+            "${cross}readelf" -A "$so" | grep -q 'Hard float' || die "stack: not hard-float: $so"
+            case $so in *.cpython-313-mipsel-linux-gnu.so) ;; *) die "stack: wrong ABI suffix: $so" ;; esac
+        done
+    done
+    W=$OUT/seed/installer/soc/wheels
+    [ -d "$OUT/seed/installer" ] || stage_firstboot
+    rm -rf "$W"; mkdir -p "$W"; cp "$B"/out/*.whl "$W/"
+    say "stack: $(ls "$S/grumpyscreen/grumpyscreen" "$S/ustreamer/ustreamer" "$W"/*.whl | tr '\n' ' ')"
+}
 # ---- first boot's seed (phase 4) ----
-# What first boot needs from pinned sources besides OCFS's own files, put into out/seed/ for
-# the rootfs stage to copy to /usr/share/ocfs/seed/: OpenCreator's installer steps
+# What first boot needs from pinned sources besides OCFS's own files and the stack's seed,
+# put into out/seed/ for the rootfs stage to copy to /usr/share/ocfs/seed/: OpenCreator's
+# installer steps
 # (touchscreen-installer's payload-template, LGPL-3.0, as it is, with its licence) without
 # its prebuilt parts (the camera firmware and its updater and the stock boot picture, which
 # are FlashForge's, and the prebuilt wheels).
@@ -330,13 +585,22 @@ stage_firstboot() {
     mv "$S/installer/payload-template"/* "$S/installer/"; rmdir "$S/installer/payload-template"
     rm -rf "$S/installer/camera-firmware" "$S/installer/soc/wheels" "$S/installer/mcu-firmware"
     rm -f "$S/installer/common/flash-camera-firmware.sh" "$S/installer/installers"/*/96-flash-camera-firmware.sh
+    # the chips are flashed by OCFS itself (firstboot/steps/mcu.sh) with the clean-room
+    # flashers and the images of the stage `chips`, never by the installer's step for
+    # FlashForge's update packages (which is not used, and goes)
+    rm -f "$S/installer/common/flash-mcu-firmware.sh" "$S/installer/installers"/*/95-flash-mcu-firmware.sh
     # FlashForge's boot picture (the installer keeps it for its "back to stock"), and tunneled
     # mode, which OCFS does not set up
     rm -f "$S/installer/common/stock-logo.jpeg"
     rm -rf "$S/installer/tunnel" "$S/installer/installers/tunnel"
     git -C "$DL/opencreator-installer" rev-parse HEAD > "$S/installer/COMMIT"
+    # Moonraker's two compiled packages, where the stage `stack` has built them already
+    # (it puts them here itself when it runs after this stage)
+    if ls "$WORK/wheels/out"/*.whl >/dev/null 2>&1; then
+        mkdir -p "$S/installer/soc/wheels"; cp "$WORK/wheels/out"/*.whl "$S/installer/soc/wheels/"
+    fi
     # nothing binary may be left: the seed is scripts and pictures only
-    bad=$(find "$S/installer" -type f \( -name '*.bin' -o -name '*.whl' -o -name '*_mips' -o -name '*.ko' \) | head -n 3)
+    bad=$(find "$S/installer" -type f \( -name '*.bin' -o -name '*.whl' -o -name '*_mips' -o -name '*.ko' \) ! -path "$S/installer/soc/wheels/*" | head -n 3)
     [ -z "$bad" ] || die "firstboot: prebuilt files left in the installer seed: $bad"
     say "firstboot: $S/installer (touchscreen-installer $(cut -c1-7 "$S/installer/COMMIT"))"
 }
@@ -362,8 +626,7 @@ stage_package() {
 case "${1:-}" in
 --list)
     for s in $STAGES; do
-        case $s in fetch|toolchain|boot|kernel|modules|rootfs|firstboot|package) st=works ;; *) st="not yet" ;; esac
-        printf '%-10s %s\n' "$s" "$st"
+        printf '%-10s %s\n' "$s" works
     done
     exit 0 ;;
 -h|--help) sed -n '2,31p' "$0"; exit 0 ;;

@@ -75,6 +75,10 @@ BR2_PACKAGE_LIBCURL_CURL=y
 BR2_PACKAGE_LIBCURL_OPENSSL=y
 BR2_PACKAGE_OPENSSL=y
 
+# ---- git: first boot clones OpenCreator's files and Kalico from the seed with it, before
+# the printer has a network or Entware; OpenCreator's updater uses it after that
+BR2_PACKAGE_GIT=y
+
 # ---- the web server OpenCreator starts from /usr/prog/nginx (first boot links it there)
 BR2_PACKAGE_NGINX=y
 BR2_PACKAGE_NGINX_HTTP=y

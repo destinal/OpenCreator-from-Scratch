@@ -25,6 +25,10 @@ ingenic-x2600-sdk-v2.0   tarball  20230906  ingenic-ftp:DevSupport/X2600E/01_SW/
 mips-xburst2-toolchain   prebuilt-toolchain  r6.0.0  ingenic-ftp:Ingenic-MIPS-Toolchain/releases/ingenic-mips-toolchain-r6.0.0/mips-xburst2-linux-toolchain-r6.0.0.tar.bz2  sha256:4e3359e32c2fb7d9e573ce84370220a66e3998bb911452d82267394fad4086e0  GPL-3.0(gcc),LGPL-2.1(glibc)
 ingenic-cloner           tarball  2.5.80.4  ingenic-ftp:DevSupport/Tools/USBBurner/cloner-2.5.80.4-ubuntu_alpha.tar.gz  sha256:45ddf803db90102b2eed44788202806735df83e3406b723f2d9b7ebb2360d851  proprietary(tool),GPL-2.0(burner_u-boot)
 
+# ---- Arm's GNU toolchain for the four controller chips (Cortex-M; `build.sh chips`). The
+#      13.2.Rel1 release is the GCC the modding group's own chip builds name. ----
+arm-gnu-toolchain        prebuilt-toolchain  13.2.rel1  https://developer.arm.com/-/media/Files/downloads/gnu/13.2.rel1/binrel/arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz  sha256:6cd1bbc1d9ae57312bcd169ae283153a9572bd6a8e4eeae2fedfbc33b115fdbb  GPL-3.0-or-later
+
 # ---- the root file system's build system. Buildroot's packages' own sources are pinned by
 #      its package/*/*.hash files; build.sh keeps them in dl/buildroot/ ----
 buildroot                tarball  2026.02.3  https://buildroot.org/downloads/buildroot-2026.02.3.tar.xz  sha256:5a59e7501b0b4ec52c41f4bfa79412320e0b37eae5f719605a258e8d0c6fc7fb  GPL-2.0-or-later
@@ -36,19 +40,38 @@ build-python-13          git  0544815e42ceb1fbe7f578b08c897362871df653  https://
 c5-kernel-test           git  e5e2f8b3e1bf20a5aacd6312617e5a1891cce848  https://github.com/FlashForge-C5-Modding-Group/c5-kernel-test.git  commit  GPL-2.0-only
 c5-usb-serial-modules    git  c679653362034da0b1e267fd39f2e2709ee30ee3  https://github.com/FlashForge-C5-Modding-Group/c5-usb-serial-modules.git  commit  GPL-2.0-only
 opencreator-os           git  d5d657c69ab49c87bc8f1b0d46b6265c94f85594  https://github.com/FlashForge-C5-Modding-Group/opencreator-os.git  commit  GPL-2.0-only
-kalico-c5                git  d949eb53f70e81cc8943372853e5ef09a243e874  https://github.com/FlashForge-C5-Modding-Group/kalico.git  commit  GPL-3.0-only
-grumpyscreen             git  TBD  https://github.com/FlashForge-C5-Modding-Group/grumpyscreen.git  TBD  GPL-3.0-only
-ustreamer-c5             git  TBD  https://github.com/FlashForge-C5-Modding-Group/ustreamer.git  TBD  GPL-3.0-only
+# Kalico: the host side (Klippy) at the commit that goes with the pinned opencreator-fs
+# configuration (the branch head when that was pinned); the four chips' firmware is built
+# from the commit OpenCreator names for them in opencreator-fs's mcu-firmware/VERSION, which
+# build.sh checks (docs/plan.md Q33). Between the two only Klippy differs: src/ and lib/ are
+# the same, and so is klippy/chelper (which python-hf's c_helper.so is built from).
+kalico-c5                git  f5241ebbc4d96b6aadc3c3d26368891ae26a9444  https://github.com/FlashForge-C5-Modding-Group/kalico.git  commit  GPL-3.0-only
+kalico-c5-mcu            git  d949eb53f70e81cc8943372853e5ef09a243e874  https://github.com/FlashForge-C5-Modding-Group/kalico.git  commit  GPL-3.0-only
+grumpyscreen             git  f5fbebafc02c0e670e9fbc076f116dcb47ffa89e  https://github.com/FlashForge-C5-Modding-Group/grumpyscreen.git  commit  GPL-3.0-only
+ustreamer-c5             git  2c3d6fad5c9676f025be950dab5553578d7ee692  https://github.com/FlashForge-C5-Modding-Group/ustreamer.git  commit  GPL-3.0-only
 
 # ---- Klipper host stack ----
-moonraker                git  TBD  https://github.com/Arksine/moonraker.git  TBD  GPL-3.0-only
-fluidd                   tarball  TBD  https://github.com/fluidd-core/fluidd/releases  TBD  GPL-3.0-only
-mainsail                 tarball  v2.19.0  https://github.com/mainsail-crew/mainsail/releases  TBD  GPL-3.0-only
+# Moonraker, Fluidd and Mainsail are fetched by the printer once it has a network, by
+# OpenCreator's own install steps (the newest of each, as on any OpenCreator printer;
+# docs/plan.md Q28). Moonraker's two packages with C code are built here instead of on the
+# printer, as OpenCreator's installer ships them (build-python-13's wheels.sh): the sources
+# and the build tools, each a file from PyPI.
+moonraker                fetched-at-first-boot  master  https://github.com/Arksine/moonraker.git  -  GPL-3.0-only
+fluidd                   fetched-at-first-boot  latest  https://github.com/fluidd-core/fluidd/releases  -  GPL-3.0-only
+mainsail                 fetched-at-first-boot  latest  https://github.com/mainsail-crew/mainsail/releases  -  GPL-3.0-only
+pillow                   tarball  12.3.0  https://files.pythonhosted.org/packages/1c/3d/bb7fca845737cf9d7dbde16ed1843984665ff2e0a518f5db43e77ec540b9/pillow-12.3.0.tar.gz  sha256:3b8182a766685eaa002637e28b4ec8d6b18819a0c71f579bf0dbaa5830297cce  MIT-CMU
+streaming-form-data      tarball  2.1.0  https://files.pythonhosted.org/packages/dc/fd/d49f3b4e6258e865566fd8aa3da9966f47ca5a7d7fd8ca181f8209010605/streaming_form_data-2.1.0.tar.gz  sha256:2c5c81fc9c451ea133083bc6da959f87e9b91fba3effe99411f1f90461ea7c5b  MIT
+pypi-pip                 wheel  26.3  https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl  sha256:f3b60b20ffaadd4415ed7957212a38ac63fa4c5fa375bd0f4a797777940fad13  MIT
+pypi-setuptools          wheel  84.2.1  https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl  sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2  MIT
+pypi-wheel               wheel  0.48.0  https://files.pythonhosted.org/packages/2e/29/69cfbb602cd91690c55d38ba9fe53e6a7e76a6fa647bf38f19c138d25449/wheel-0.48.0-py3-none-any.whl  sha256:3217dcc807155e45db462d7ef2431f5ddda0d7273b700d05a67b271ceb1287ab  MIT
+pypi-pybind11            wheel  3.1.0  https://files.pythonhosted.org/packages/33/fd/8762f7ee3e4e4be6d1d846cffb4916dd9bb02b2f800d3603718a0efe494c/pybind11-3.1.0-py3-none-any.whl  sha256:b8488090f8acffbcb6b5d6a85571a6827a0a2981ffb75e5a0b27b87c4a6b7dd0  BSD-3-Clause
+pypi-cython              wheel  3.1.4  https://files.pythonhosted.org/packages/7c/24/f7351052cf9db771fe4f32fca47fd66e6d9b53d8613b17faf7d130a9d553/cython-3.1.4-py3-none-any.whl  sha256:d194d95e4fa029a3f6c7d46bdd16d973808c7ea4797586911fdb67cb98b1a2c6  Apache-2.0
 
 # ---- system pieces built outside Buildroot's own package list ----
 rtl8821cu                git  dc9ee6c6a8b47d0e365fcf1977439c7243da71d5  https://github.com/morrownr/8821cu-20210916.git  commit  GPL-2.0-only
-nginx                    tarball  TBD  https://nginx.org/download/  TBD  BSD-2-Clause
-mjpg-streamer            git  TBD  https://github.com/jacksonliam/mjpg-streamer.git  TBD  GPL-2.0-only
+# nginx comes from Buildroot's package (pinned by its hash file); mjpg-streamer is not built
+# (docs/plan.md Q6). The ustreamer fork's own build script (c5/build.sh) fetches libevent
+# 2.1.12 and libjpeg 9f and checks their SHA-256 itself.
 
 # ---- python-hf's own sources are pinned in build-python-13/sources.txt (by the commit above):
 #      Python 3.13.9, zlib 1.3.1, libffi 3.4.7, OpenSSL 3.0.22, SQLite 3.54.1, bzip2 1.0.8,

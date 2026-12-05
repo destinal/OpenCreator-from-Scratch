@@ -56,9 +56,17 @@ cp "$SRC/firstboot/firstboot.sh" "$FB/firstboot.sh"
 [ ! -d "$SRC/firstboot/steps" ] || cp -R "$SRC/firstboot/steps" "$FB/steps"
 mkdir -p "$T/usr/share/ocfs/seed/usershare"
 cp -R "$SRC/firstboot/usershare/." "$T/usr/share/ocfs/seed/usershare/"
+# what first boot puts on userdata where a printer has none (the web interface's nginx
+# site), beside what a clean-room part may install there
+if [ -d "$SRC/firstboot/userdata" ]; then
+    mkdir -p "$T/usr/share/ocfs/seed/userdata"
+    cp -R "$SRC/firstboot/userdata/." "$T/usr/share/ocfs/seed/userdata/"
+fi
 
-# what build.sh's firstboot stage prepared from pinned sources (OpenCreator's installer
-# steps): into the seed as it is
+# what build.sh prepared from pinned sources (OpenCreator's installer steps; the stack:
+# python-hf, Kalico's and OpenCreator's repositories, GrumpyScreen, ustreamer): into the
+# seed as it is, afresh (Buildroot keeps the target folder between builds)
+rm -rf "$T/usr/share/ocfs/seed/installer" "$T/usr/share/ocfs/seed/stack" "$T/usr/share/ocfs/seed/mcu"
 if [ -n "${OCFS_OUT:-}" ] && [ -d "$OCFS_OUT/seed" ]; then
     cp -R "$OCFS_OUT/seed/." "$T/usr/share/ocfs/seed/"
 fi
@@ -80,6 +88,22 @@ for d in "$SRC"/cleanroom/*/tests; do
     [ -d "$d" ] || continue
     p=$(basename "$(dirname "$d")")
     mkdir -p "$TESTS/$p"; cp -R "$d/." "$TESTS/$p/"
+done
+
+# nginx records its configure arguments (`nginx -V`), which name the cross compiler by its
+# path in the build tree: that text is replaced, byte for byte (rootfs/scrub-build-paths.py)
+if [ -f "$T/usr/sbin/nginx" ]; then
+    python3 "$SRC/rootfs/scrub-build-paths.py" "$T/usr/sbin/nginx" "$T/usr/sbin/nginx.ocfs-new" \
+        "$(cd "$SRC" && pwd)" ${HOME:+"$HOME"} >/dev/null || die "cannot clean nginx of build paths"
+    chmod 755 "$T/usr/sbin/nginx.ocfs-new"; mv "$T/usr/sbin/nginx.ocfs-new" "$T/usr/sbin/nginx"
+fi
+
+# check: nothing in the image names the build machine's folders (a path of the build tree
+# or of the builder's home folder in a script, a configuration record or a program)
+for d in "$(cd "$SRC" && pwd)" "${HOME:-}"; do
+    [ -n "$d" ] && [ "$d" != / ] || continue
+    bad=$(grep -rl -F -- "$d/" "$T" 2>/dev/null | head -n 5 || true)
+    [ -z "$bad" ] || die "files in the image name the build machine's folder $d: $bad"
 done
 
 # checks: no FlashForge module folder, no devmem
