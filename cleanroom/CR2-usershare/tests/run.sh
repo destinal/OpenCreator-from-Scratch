@@ -16,7 +16,11 @@
 #                   an equivalent grep) agree on Creator5 or Creator5Pro
 #   oc-driver       driver.sh is in /usr/prog/module and executable (rootfs S11 runs it)
 #   oc-wifi         wifi/wpa_supplicant.conf exists with ctrl_interface (firmwareExe's file)
-#   modes           OCFS's files are root-owned; scripts and programs 0755, data 0644
+#   modes           OCFS's files are root-owned; scripts and programs 0755, data 0644.
+#                   wifi/wpa_supplicant.conf is the user's once it is kept (GrumpyScreen's
+#                   Wi-Fi page rewrites it): it keeps the mode it has, 0644 as the set-up
+#                   makes it or 0600 as a file with a Wi-Fi password should be (main's ruling,
+#                   2026-12-04; QUESTIONS.md Q13)
 
 P=/usr/prog
 FW=$P/PROGRAM/software/firmwareExe
@@ -67,7 +71,9 @@ check_mode() {  # MODE FILE...
     done
 }
 check_mode 755 $P/app_startup.sh $P/module/driver.sh "$FW" "$c1/IAPCommand" "$c1/ISPCommand"
-check_mode 644 $P/modules/soc_mcu.ko $P/modules/8821cu.ko $P/modules/gt9xx_touch.ko $P/wifi/wpa_supplicant.conf
+check_mode 644 $P/modules/soc_mcu.ko $P/modules/8821cu.ko $P/modules/gt9xx_touch.ko
+W=$P/wifi/wpa_supplicant.conf
+case $(stat -c '%a %u' "$W" 2>/dev/null) in "644 0"|"600 0") ;; *) bad="$bad $W:$(stat -c '%a %u' "$W" 2>&1)" ;; esac
 [ -z "$bad" ]; result modes $? "${bad:-ok}"
 
 echo "CR2: $fails failed"

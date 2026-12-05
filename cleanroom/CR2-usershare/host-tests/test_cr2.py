@@ -109,6 +109,25 @@ class Usershare(unittest.TestCase):
         with open(self.p("app_startup.sh")) as f:
             self.assertIn("\nMACHINE=Creator5\n", f.read())
 
+    def test_kept_wifi_file_keeps_its_mode(self):
+        """A kept file is the user's: a wpa_supplicant.conf written with mode 600 (it holds a
+        Wi-Fi password) is neither rewritten nor given another mode by a later run."""
+        self.assertEqual(self.setup_run().returncode, 0)
+        wpa = self.p("wifi/wpa_supplicant.conf")
+        text = 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={\n\tssid="home"\n\tpsk="secret"\n}\n'
+        os.remove(wpa)
+        fd = os.open(wpa, os.O_WRONLY | os.O_CREAT, 0o600)
+        os.write(fd, text.encode())
+        os.close(fd)
+        os.chmod(wpa, 0o600)
+        self.assertEqual(self.setup_run().returncode, 0)
+        self.assertEqual(os.stat(wpa).st_mode & 0o777, 0o600)
+        with open(wpa) as f:
+            self.assertEqual(f.read(), text)
+        # the files the set-up itself writes have its modes again
+        self.assertEqual(os.stat(self.p("module/driver.sh")).st_mode & 0o777, 0o755)
+        self.assertEqual(os.stat(self.p("modules/soc_mcu.ko")).st_mode & 0o777, 0o644)
+
     def test_refuses_elf_firmwareexe(self):
         with open(os.path.join(self.oc, "firmware/firmwareExe"), "wb") as f:
             f.write(b"\x7fELF\x01\x01opencreator.boot")

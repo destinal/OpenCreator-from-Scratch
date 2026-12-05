@@ -25,3 +25,14 @@ FlashForge program. I worked only from the material below.
 - `tests/run.sh`: the same behaviour checked on the target (BusyBox ash, the OCFS test
   contract main relayed from the rootfs job). The dirty room compares the results with the
   originals; I get only pass or fail.
+
+## The kept Wi-Fi file's mode (2026-12-04, after the on-target run)
+
+- Main relayed the on-target result (`modes` failed: a kept `wifi/wpa_supplicant.conf` has
+  mode 0600) and its ruling: a kept file keeps its mode, the set-up must not chmod kept
+  files, the test checks only what the set-up creates or accepts 0600 for that file.
+- I read `cleanroom/CR2-usershare.md` (unchanged since af2ab17) and my own script and tests
+  again, nothing else. `usershare-setup.sh` needed no change (it writes that file only when
+  it is missing or empty). `tests/run.sh` accepts 0644 or 0600 for it, and `host-tests/` has
+  a kept 0600 file keeping its mode and content. The specification's wording is flagged for
+  the spec side in `QUESTIONS.md` Q13; I did not edit it.

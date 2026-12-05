@@ -105,3 +105,26 @@ to the visible one (as now)?
 - `disable` and `disable_channels` now exit non-zero if the kernel refuses the idle duty or
   the switch-off (they report "done" only when the pin is idle). Before, `disable` ignored
   kernel errors.
+
+**Q13 (CR2, for the spec side): the mode of a kept `wifi/wpa_supplicant.conf`.** CR2 says
+"OCFS makes everything root-owned, scripts 0755, data 0644", and the on-target test asked
+0644 of `wifi/wpa_supplicant.conf`. On a kept usershare that file has mode 0600 (it was
+written by the Wi-Fi page and holds a password), and the test failed. **Ruling (main,
+2026-12-04): a kept file keeps its mode; 0600 is right for a file holding a Wi-Fi password;
+the set-up must not chmod kept files.** The set-up already left a kept file alone (it
+writes the file, with 0644, only when it is missing or empty); the test now accepts 0644 or
+0600 for it, and a host test checks that a kept 0600 file keeps mode and content. The
+specification's sentence still reads as if 0644 held for every data file: it should say
+that it holds for the files OCFS creates and that kept user files keep their modes. Not
+decided, and left as it was: whether the empty file the set-up creates at first boot should
+itself be 0600 (it holds no password yet, but will), and that the set-up's `chown -R 0:0`
+still makes a kept file root-owned.
+
+**Q14 (CR8, `cmd_jpeg_display`): the fourth byte without an alpha field.** The main section
+says "32 bpp B,G,R,A" and "alpha 0xFF", and A2 item 2 "Alpha is 0xFF". OCFS's kernel
+reports the frame buffer without an alpha field (`rgba 8/16,8/8,8/0,0/0`), and the
+replacement wrote 0x00 there, since it took the alpha bits from that field. The
+specification is clear enough: **now the fourth byte of a 32-bit pixel is always 0xFF**
+(every bit that is not red, green or blue is set). Noted here because the specification
+does not say what a frame buffer without an alpha field should get; confirm if stock
+differs on such a kernel.
