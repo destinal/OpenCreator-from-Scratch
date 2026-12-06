@@ -42,6 +42,27 @@ with invented values marked as such.
 Nothing else was read: nothing outside `cleanroom/` in the OCFS repository, no Ingenic or
 FlashForge material, and no web search for Ingenic's versions of these files or functions.
 
+## The dirty room's answers (2026-12-05)
+
+- `cleanroom/CR9-answers.md`, passed into the clean room by main on 2026-12-05 (committed with
+  the changes it caused). I read nothing else for it. Applied:
+  - `check_socid.c`: the real `DDR_CHIP_ID` does not parenthesise its arguments, so vendor,
+    type and capacity are now computed into plain variables and passed as such (before, the
+    expression arguments would have given a wrong DDR id on the real tree). The stand-in
+    `ddr/ddr_common.h` now has the unparenthesised form and the answers' values (enum
+    LPDDR2 0, LPDDR3 1, DDR3 2, DDR2 3; type at bit 6, vendor at bit 3, capacity at bit 0),
+    and a test checks the answers' figures 0x89 (DDR3) and 0xc9 (DDR2).
+  - `check_socid.c`: the EFUSE start bit is set by read-modify-write of the control register.
+  - `pllsetting.c`: the lock wait gives up after 65 535 polls.
+  - Stand-ins brought to the answers' forms: `struct mmc_partition_data` and a non-const
+    `partition_tab` (OCFS's eight partition names, sample sector numbers); `asm/arch/cpm.h`
+    without `<asm/io.h>`. A memory test with the Creator 5's constants and the answers'
+    256 MB result.
+- Known difference from today's SPL, left on purpose (main's decision; the owner may decide
+  later): today's `pll_init` prints four console lines (the A, M and E PLL control registers
+  and the final CPCCR, plus one on a lock time-out); this `pllsetting.c` prints none, to save
+  bytes. The hardware is set the same way.
+
 ## Tests
 
 - `host-tests/`: `make test` runs `test_cr9.py`, which builds and runs four C test programs

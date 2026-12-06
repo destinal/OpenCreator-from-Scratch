@@ -15,6 +15,7 @@ char *mem_big(char *);		/* RMEM_MB 200, NMEM_MB 100: more than 256 MB */
 char *mem_long(char *);		/* as mem_allmb: used with a short placeholder */
 char *mem_gap(char *);		/* RMEM_MB 16, LCD_MEM_MB 2: nmem and rtos_size 0 */
 char *mem_kbodd(char *);	/* RMEM_KB 4097, RTOS_SIZE_KB 2 */
+char *mem_c5(char *);		/* the Creator 5's: RMEM_MB 16, RTOS_SIZE_MB 4 */
 
 static unsigned int ddr_mb;
 
@@ -94,6 +95,17 @@ int main(void)
 	run(mem_lcdkb, 256, PH, "mem=258048K@0x0 lcd_mem=4096K@0xfc00000");
 	run(mem_lcdkb, 1024, PH,
 	    "mem=258048K@0x0 lcd_mem=4096K@0xfc00000 mem=786432K@0x30000000");
+
+	/*
+	 * The Creator 5's constants and its 78-character placeholder, with the
+	 * dirty room's result for 256 MB (CR9-answers.md, CR9-2).
+	 */
+	run(mem_c5, 256, "console=ttyS2 [mem-start"
+	    "------------------------------------------------------------"
+	    "mem-end] rootwait",
+	    "console=ttyS2 mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000 rootwait");
+	run(mem_c5, 512, PH,
+	    "mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000 mem=256M@0x30000000");
 
 	/* regions of size 0 between two that are set: left out, the next one stacks directly */
 	run(mem_gap, 256, PH, "mem=238M@0x0 rmem=16M@0xee00000 lcd_mem=2M@0xfe00000");

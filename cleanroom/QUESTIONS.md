@@ -155,10 +155,10 @@ accident.
   until it is killed. Now: as A1 says. For main: please confirm that the GT9xx driver as
   OpenCreator loads it and scribbler's emulated panel both send one of the two.
 
-## CR9 (open, 2026-12-05, from the clean room's work on the four SPL files)
+## CR9 (asked 2026-12-05 by the clean room on the four SPL files; answered the same day)
 
-Each is implemented as stated under "Now" (the most literal reading), marked in the code with
-"QUESTIONS CR9-n"; none blocks a host test.
+Each was first implemented as stated under "Now" (the most literal reading). The dirty room's
+answers are in [CR9-answers.md](CR9-answers.md); the code's comments now cite them.
 
 **CR9-0 (all four): the headers the specification says "may be read".** The clean room did not
 fetch them; it wrote stand-ins from the specification's words (`CR9-spl/host-tests/stubs/`),
@@ -175,11 +175,23 @@ Now: field values shifted into place and not masked; `TYPE_DDR3`/`TYPE_DDR2` pas
 include `<common.h>` (and `<asm/io.h>`, `<asm/arch/cpm.h>`, `<ddr/ddr_common.h>`,
 `<generated/pll_reg_values.h>`, `"spl_gpt_partition.h"`, `"spl_gpt_tab_data.h"` as
 named).
+*Answered (2026-12-05, dirty room via main): (a) the prototype is as the specification gives it; the
+generated table is `static struct mmc_partition_data partition_tab[]` (not const), one record
+per partition and nothing else, length by `sizeof`. (b) `asm/arch/cpm.h` defines
+`cpm_inl`/`cpm_outl` over `readl`/`writel` but does not include `<asm/io.h>` (the file must);
+`get_ddr_size` is declared in no header, so the file declares it. (c) field values, shifted
+and not masked; `_EN_VALUE` is 0 or 1. (d) `TYPE_DDR3`/`TYPE_DDR2` (enum values 2 and 3);
+type at bit 6, vendor at bit 3 (not masked), capacity at bit 0. **The real `DDR_CHIP_ID` does
+not parenthesise its arguments, so `check_socid.c`'s expression arguments gave wrong ids
+(0x2 for 0x89):** fixed, the three fields are now plain variables, and the stand-in macro is
+unparenthesised like the real one; a test checks the answers' 0x89 (DDR3) and 0xc9 (DDR2).*
 
 **CR9-1 (`spl_gpt_partition.c`).** Not stated: a null `name`, the table's length, duplicate
 names. Now: a null name returns -1 and stores nothing; the length is the array's own
 (`sizeof`); a record whose name is null is passed over (in case the generator ends the table
 with one); the first record of a name wins.
+*Answered (2026-12-05, dirty room via main): today's file has no null check and no end record to skip;
+first match wins, -1 when none. No change; the null checks stay as harmless extras.*
 
 **CR9-2 (`spl_auto_args_mem.c`).**
 - No placeholder, only one of its markers, or the end marker before the start marker: the
@@ -199,6 +211,13 @@ with one); the first record of a name wins.
   specification): the rest of the line is moved down and the line grows; the caller's buffer
   must have the room. A RAM size of 0 with no regions leaves an empty replacement (two spaces where the
   placeholder was).
+*Answered (2026-12-05, dirty room via main): all four readings confirmed or kept. Today's file assumes the
+placeholder is there (the board's line always has it); regions over the low part would wrap
+today but cannot occur (the Creator 5 reserves 16 MB rmem and 4 MB rtos); rounding applies to
+the four regions only; the high part is always at 0x30000000; a longer replacement would
+corrupt the line today, moved correctly here. The dirty room's differential check gave
+byte-identical lines for 64-1024 MB with the Creator 5's constants; its 256 MB result
+`mem=236M@0x0 rmem=16M@0xec00000 rtos_size=4M@0xfc00000` is now a host test.*
 
 **CR9-3 (`pllsetting.c`).**
 - Only the wait for a PLL's lock is bounded (65 000 polls, then on without a message; no
@@ -208,6 +227,11 @@ with one); the first record of a name wins.
   write of that value with bit 0 cleared. The new value's enable bit is always 1, since only
   PLLs with a non-zero `_EN_VALUE` are written.
 - The generated values are not masked to their field widths (M has no stated width).
+*Answered (2026-12-05, dirty room via main): today also bounds only the lock wait, at most 65 535 polls:
+now 65 535 here too. Enable bit, CPCCR values, masks and no masking confirmed. Known
+difference kept (main's decision): today's SPL prints four console lines (the A, M, E PLL
+registers and the final CPCCR); this file prints none, to save bytes; the owner may decide
+later. `pll_init`'s caller ignores its return value; `int` returning 0 is fine.*
 
 **CR9-4 (`check_socid.c`).**
 - Bit order of the doubled 20-bit value: read as one little-endian bit stream from bit 24 of
@@ -222,3 +246,6 @@ with one); the first record of a name wins.
   is stored.
 - `chip_name` must have room for 7 bytes ("X2600E" and its NUL); the names are written in
   the case the specification gives.
+*Answered (2026-12-05, dirty room via main): bit order confirmed (copy 2 is the value used); the start bit
+is set by read-modify-write today: now done the same way; done wait unbounded today too;
+ddr_id stored before the variant check confirmed; the caller passes a 32-byte name buffer.*

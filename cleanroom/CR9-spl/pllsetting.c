@@ -7,7 +7,7 @@
  * the values the build generates.
  */
 #include <common.h>
-#include <asm/io.h>
+#include <asm/io.h>		/* cpm.h's macros need it; cpm.h does not include it */
 #include <asm/arch/cpm.h>
 #include <generated/pll_reg_values.h>
 
@@ -40,8 +40,8 @@
 			 CCR_SEL_H2(1) | CCR_CE_ALL)
 
 /*
- * The generated values are taken as plain field values and shifted into
- * place here; they are not masked (QUESTIONS CR9-3).
+ * The generated values are field values, shifted into place here and not
+ * masked (confirmed: CR9-answers.md, CR9-0 c and CR9-3).
  */
 #define CCR_DIVS	(CCR_CDIV(CDIV_REG_VALUE) | CCR_L2DIV(L2DIV_REG_VALUE) | \
 			 CCR_H0DIV(H0DIV_REG_VALUE) | CCR_H2DIV(H2DIV_REG_VALUE) | \
@@ -52,17 +52,18 @@
 			 CCR_SEL_H2(SEL_H2PLL_REG_VALUE))
 
 /*
- * "Enable" of the five values: only PLLs whose _EN_VALUE is non-zero are
- * written, so the enable bit is always 1 here (QUESTIONS CR9-3).
+ * "Enable" of the five values: _EN_VALUE is 0 or 1 and only PLLs whose
+ * _EN_VALUE is 1 are written, so the enable bit is 1 here (CR9-answers.md,
+ * CR9-0 c).
  */
 #define PLL_VALUE(P)	(PLL_EN |PLL_M(P##_M_VALUE) | PLL_N(P##_N_VALUE) | \
 			 PLL_OD1(P##_OD1_VALUE) | PLL_OD0(P##_OD0_VALUE))
 
-#define LOCK_POLLS	65000
+#define LOCK_POLLS	65535	/* at most this many polls, as today (CR9-answers.md, CR9-3) */
 
 /*
- * Writes CPCCR and waits for the status. The specification bounds only the
- * wait for a PLL's lock; this one has no limit (QUESTIONS CR9-3).
+ * Writes CPCCR and waits for the status. Only the wait for a PLL's lock is
+ * bounded; this one has no limit, as today (CR9-answers.md, CR9-3).
  */
 static void cpccr_set(unsigned int value, unsigned int mask, unsigned int want)
 {
@@ -82,6 +83,12 @@ static void pll_set(unsigned int reg, unsigned int value)
 		;
 }
 
+/*
+ * Known difference from today's SPL (console only): today prints four lines
+ * here, the A, M and E PLL control registers and the final CPCCR (and one on
+ * a lock time-out). This file prints nothing, to save bytes; the owner may
+ * decide later (CR9-answers.md, CR9-3).
+ */
 int pll_init(void)
 {
 	/* 1. the safe default: the oscillator everywhere, no division */

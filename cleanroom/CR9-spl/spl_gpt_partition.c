@@ -14,14 +14,17 @@ int spl_get_built_in_gpt_partition(const char *name, unsigned int *offset,
 {
 	unsigned int i;
 
-	/* Not in the specification: a null name finds nothing (QUESTIONS CR9-1). */
+	/*
+	 * A null name finds nothing. Not done today (a null name would fault);
+	 * no real call passes one (CR9-answers.md, CR9-1).
+	 */
 	if (!name)
 		return -1;
 
 	/*
-	 * The table's length is taken from the array itself; the specification
-	 * names no end marker and no count. A record without a name (should the
-	 * generator end the table with one) is passed over (QUESTIONS CR9-1).
+	 * The table's length is the array's own: the generated table has no
+	 * count and no end record (CR9-answers.md, CR9-0 a). A record without a
+	 * name is passed over all the same (a harmless extra).
 	 */
 	for (i = 0; i < sizeof(partition_tab) / sizeof(partition_tab[0]); i++) {
 		if (!partition_tab[i].name || strcmp(partition_tab[i].name, name))

@@ -175,7 +175,7 @@ int main(void)
 			break;
 	CHECK_HEX(pos, reg_log_len);
 
-	/* a PLL that never locks: given up after about 65 000 polls, the rest still done */
+	/* a PLL that never locks: given up after 65 535 polls, the rest still done */
 	model_start(MPLL);
 	CHECK(pll_init_a() == 0);
 	pos = 0;
@@ -188,7 +188,7 @@ int main(void)
 	while (pos < reg_log_len && reg_log[pos].op == 'R' && reg_log[pos].addr == MPLL)
 		pos++;
 	polls = pos - polls;
-	CHECK(polls >= 60000 && polls <= 70000);
+	CHECK_HEX(polls, 65535);	/* at most 65 535 polls, as today */
 	want_pll(EPLL, EPLL_BEFORE, EPLL_WANT);
 	want_cccr(CCR_DIVS_WANT);
 	want_cccr(CCR_FINAL_WANT);

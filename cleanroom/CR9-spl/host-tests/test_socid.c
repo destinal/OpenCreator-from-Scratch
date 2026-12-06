@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /*
  * OpenCreator from Scratch - CR9 host tests: CR-SPL-4, the SoC information.
- * The EFUSE block is a model: a read started through the control register is
- * done on the third poll of the status register and gives the two words set.
+ * The EFUSE block is a model: the control register reads back what was
+ * written; a read started through it is done on the third poll of the status
+ * register and gives the two words set.
  */
 #include "check.h"
 #include "regmodel.h"
@@ -17,6 +18,8 @@ static unsigned int word[2], ctrl, polls, started;
 
 static unsigned int on_read(unsigned int addr)
 {
+	if (addr == EFUSE)
+		return ctrl;
 	if (addr == EFUSE + 0x8)
 		return started && ++polls >= 3 ? 0xa5a5a501 : 0xa5a5a500;
 	/* data only after a completed read of two words from word 0x1a */
@@ -50,6 +53,16 @@ static void set_copies(unsigned int first, unsigned int second, unsigned int oth
 	ctrl = polls = started = 0;
 }
 
+/*
+ * The DDR id as the dirty room's answers give DDR_CHIP_ID (CR9-answers.md,
+ * CR9-0 d), written out here rather than taken from the stand-in macro: type
+ * (DDR3 2, DDR2 3) at bit 6, vendor at bit 3 (not masked), capacity at bit 0.
+ */
+static unsigned int want_id(unsigned int vendor, unsigned int ddr3, unsigned int capacity)
+{
+	return (ddr3 ? 2U : 3U) << 6 | vendor << 3 | capacity;
+}
+
 static unsigned int make(unsigned int variant, unsigned int type, unsigned int vendor,
 			 unsigned int capacity, unsigned int low7)
 {
@@ -65,7 +78,8 @@ int main(void)
 		{ 'W', EFUSE + 0x4, 0x04000000 },	/* read-adjust 4, read-strobe 0 */
 		{ 'W', EFUSE + 0x0, 0x00000000 },
 		{ 'W', EFUSE + 0x0, 0x03410000 },	/* word 0x1a, two words */
-		{ 'W', EFUSE + 0x0, 0x03410001 },	/* start */
+		{ 'R', EFUSE + 0x0, 0x03410000 },	/* start: read-modify-write */
+		{ 'W', EFUSE + 0x0, 0x03410001 },
 		{ 'R', EFUSE + 0x8, 0xa5a5a500 },
 		{ 'R', EFUSE + 0x8, 0xa5a5a500 },
 		{ 'R', EFUSE + 0x8, 0xa5a5a501 },	/* done */
@@ -110,19 +124,40 @@ int main(void)
 					memset(name, '#', sizeof(name));
 					CHECK(check_socid(&id, name) == 0);
 					CHECK_STR(name, names[variant]);
-					CHECK_HEX(id, DDR_CHIP_ID(vendor, type ? TYPE_DDR3 : TYPE_DDR2,
-								  capacity));
+					CHECK_HEX(id, want_id(vendor, type, capacity));
 				}
 
 	/* check_socid reads the fuses the same way */
 	set_copies(0x18a80, 0x18a80, 0);
 	CHECK(check_socid(&id, name) == 0);
 	CHECK_HEX(reg_log_len, sizeof(want) / sizeof(want[0]));
-	for (i = 0; i < 7 && i < reg_log_len; i++) {
+	for (i = 0; i < 8 && i < reg_log_len; i++) {
 		CHECK(reg_log[i].op == want[i].op);
 		CHECK_HEX(reg_log[i].addr, want[i].addr);
 		CHECK_HEX(reg_log[i].value, want[i].value);
 	}
+
+	/*
+	 * The dirty room's figures (CR9-answers.md, first point): a DDR3 SoC
+	 * value that must give id 0x89 and a DDR2 one that must give 0xc9, i.e.
+	 * vendor 1, capacity 1 (here on an X2600E).
+	 */
+	set_copies(0x18880, 0x18880, 0);	/* variant 1, DDR3, vendor 1, capacity 1 */
+	id = 0;
+	CHECK(check_socid(&id, name) == 0);
+	CHECK_HEX(id, 0x89);
+	CHECK_STR(name, "X2600E");
+	set_copies(0x10880, 0x10880, 0);	/* variant 1, DDR2, vendor 1, capacity 1 */
+	id = 0;
+	CHECK(check_socid(&id, name) == 0);
+	CHECK_HEX(id, 0xc9);
+	/* the stand-in macro agrees with the answers' figures for plain arguments */
+	vendor = 1;
+	capacity = 1;
+	type = TYPE_DDR3;
+	CHECK_HEX(DDR_CHIP_ID(vendor, type, capacity), 0x89);
+	type = TYPE_DDR2;
+	CHECK_HEX(DDR_CHIP_ID(vendor, type, capacity), 0xc9);
 
 	/* null pointers */
 	v = make(1, 1, 3, 5, 0);
@@ -131,7 +166,7 @@ int main(void)
 	set_copies(v, v, 0);
 	id = 0xdeadbeef;
 	CHECK(check_socid(&id, NULL) == 0);
-	CHECK_HEX(id, DDR_CHIP_ID(3, TYPE_DDR3, 5));
+	CHECK_HEX(id, want_id(3, 1, 5));
 	set_copies(v, v, 0);
 	memset(name, '#', sizeof(name));
 	CHECK(check_socid(NULL, name) == 0);
@@ -173,7 +208,7 @@ int main(void)
 		strcpy(name, "untouched");
 		CHECK(check_socid(&id, name) == -1);
 		CHECK_STR(name, "untouched");
-		CHECK_HEX(id, DDR_CHIP_ID(9, TYPE_DDR2, 2));
+		CHECK_HEX(id, want_id(9, 0, 2));
 		set_copies(v, v, 0);
 		CHECK(check_socid(NULL, NULL) == -1);
 	}

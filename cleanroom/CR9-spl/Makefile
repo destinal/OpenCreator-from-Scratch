@@ -27,7 +27,8 @@ MEM_big = -DCONFIG_RMEM_MB=200 -DCONFIG_NMEM_MB=100
 MEM_long = $(MEM_allmb)
 MEM_gap = -DCONFIG_RMEM_MB=16 -DCONFIG_LCD_MEM_MB=2
 MEM_kbodd = -DCONFIG_RMEM_KB=4097 -DCONFIG_RTOS_SIZE_KB=2
-MEM_SETS = none rmem16 allmb kb lcdkb big long gap kbodd
+MEM_c5 = -DCONFIG_RMEM_MB=16 -DCONFIG_RTOS_SIZE_MB=4
+MEM_SETS = none rmem16 allmb kb lcdkb big long gap kbodd c5
 MEM_OBJS = $(MEM_SETS:%=$(B)/mem_%.o)
 
 all: check

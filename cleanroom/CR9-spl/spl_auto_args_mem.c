@@ -8,7 +8,7 @@
  */
 #include <common.h>
 
-/* As the specification states it: the RAM size in megabytes (QUESTIONS CR9-2). */
+/* The RAM size in megabytes; declared in no header (CR9-answers.md, CR9-0 b). */
 unsigned int get_ddr_size(void);
 
 /* The board's configuration header defines these; 0 means unused. */
@@ -42,16 +42,17 @@ unsigned int get_ddr_size(void);
 
 #define LOW_MB		256	/* the first mem= covers at most this much */
 /*
- * Where the RAM above LOW_MB is placed: the specification's fixed 768 MB
- * mark, whatever the RAM size (QUESTIONS CR9-2).
+ * Where the RAM above LOW_MB is placed: the fixed 768 MB mark, whatever
+ * the RAM size (confirmed: CR9-answers.md, CR9-2).
  */
 #define HIGH_AT_MB	768
 
 #if CONFIG_RMEM_KB || CONFIG_NMEM_KB || CONFIG_RTOS_SIZE_KB || CONFIG_LCD_MEM_KB
 /*
  * Kilobytes: the _MB value times 1024 if set, else the _KB value, up to a
- * multiple of 4. Rounding is applied to the four regions only; Linux's part
- * and the high part are then multiples of 4 anyway (QUESTIONS CR9-2).
+ * multiple of 4. Rounding is applied to the four regions only (confirmed:
+ * CR9-answers.md, CR9-2); Linux's part and the high part are then
+ * multiples of 4 anyway.
  */
 #define UNIT		'K'
 #define UNIT_SHIFT	10
@@ -119,8 +120,9 @@ char *spl_board_process_mem_bootargs(char *cmdargs)
 	unsigned int ram, low, at, i, len;
 
 	/*
-	 * Not in the specification: a line without the placeholder (or with
-	 * only one of its two markers) is returned unchanged (QUESTIONS CR9-2).
+	 * A line without the placeholder (or with only one of its two markers)
+	 * is returned unchanged. Today's file assumes the placeholder is there;
+	 * the board's line always has it (CR9-answers.md, CR9-2).
 	 */
 	if (!cmdargs)
 		return cmdargs;
@@ -136,9 +138,10 @@ char *spl_board_process_mem_bootargs(char *cmdargs)
 	low = (ram > LOW_MB ? LOW_MB : ram) * PER_MB;
 
 	/*
-	 * Linux gets what the four regions leave of the low part. Not in the
-	 * specification: regions larger than the low part leave Linux nothing,
-	 * and that mem= is then left out as any size of 0 (QUESTIONS CR9-2).
+	 * Linux gets what the four regions leave of the low part. Regions
+	 * larger than the low part leave Linux nothing, and that mem= is then
+	 * left out as any size of 0; today's file would wrap, but no OCFS
+	 * configuration gets there (CR9-answers.md, CR9-2: keep this).
 	 */
 	at = low;
 	for (i = 0; i < 4; i++)
@@ -154,10 +157,10 @@ char *spl_board_process_mem_bootargs(char *cmdargs)
 			    HIGH_AT_MB * PER_MB);
 
 	/*
-	 * The rest of the line follows the new text directly. The
-	 * specification says the text is never longer than the placeholder in
-	 * the configurations used; if it were, the line would grow and the
-	 * caller's buffer must have the room (QUESTIONS CR9-2).
+	 * The rest of the line follows the new text directly. The text is
+	 * never longer than the placeholder in the configurations used; if it
+	 * were, the line would grow and the caller's buffer must have the room
+	 * (CR9-answers.md, CR9-2).
 	 */
 	len = p - args;
 	memmove(start + len, end, strlen(end) + 1);

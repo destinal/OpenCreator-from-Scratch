@@ -2,12 +2,12 @@
 /*
  * OpenCreator from Scratch - CR9 host tests: a stand-in for <asm/arch/cpm.h>.
  * The five offsets and the base are INVENTED for the tests (the tree's header
- * was not read; QUESTIONS CR9-3); only that the five names differ matters here.
+ * was not read); only that the five names differ matters here. Like the real
+ * one (CR9-answers.md, CR9-0 b) it defines cpm_inl/cpm_outl over readl/writel
+ * and does not include <asm/io.h>: the user must.
  */
 #ifndef OCFS_STUB_CPM_H
 #define OCFS_STUB_CPM_H
-
-#include <asm/io.h>
 
 #define CPM_BASE_STANDIN	0xb0000000
 

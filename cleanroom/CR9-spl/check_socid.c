@@ -31,13 +31,9 @@ void read_socid(unsigned int *data)
 	writel(CFG_RD_ADJ(4) | CFG_RD_STROBE(0), EFUSE_CFG);
 	writel(0, EFUSE_CTRL);
 	writel(CTRL_ADDR(SOCINFO_WORD) | CTRL_LENGTH(SOCINFO_WORDS), EFUSE_CTRL);
-	/*
-	 * "Sets the start bit": written with the value just written, the
-	 * register is not read back (QUESTIONS CR9-4).
-	 */
-	writel(CTRL_ADDR(SOCINFO_WORD) | CTRL_LENGTH(SOCINFO_WORDS) | CTRL_RDEN,
-	       EFUSE_CTRL);
-	/* The specification gives this wait no limit (QUESTIONS CR9-4). */
+	/* The start bit by read-modify-write (CR9-answers.md, CR9-4). */
+	writel(readl(EFUSE_CTRL) | CTRL_RDEN, EFUSE_CTRL);
+	/* No limit on this wait, as today (CR9-answers.md, CR9-4). */
 	while (!(readl(EFUSE_STATE) & STATE_RD_DONE))
 		;
 	data[0] = readl(EFUSE_DATA(0));
@@ -49,14 +45,15 @@ int check_socid(unsigned int *ddr_id, char *chip_name)
 	static const char names[][8] = {
 		"X2600", "X2600E", "X2600M", "X2600H", "X2660", "X2670", "X2670M",
 	};
-	unsigned int data[2], first, value, variant;
+	unsigned int data[2], first, value, variant, vendor, type, capacity;
 
 	read_socid(data);
 
 	/*
 	 * 40 bits from bit 24 of word 0, the lowest bit first: the first copy
 	 * is word 0's bits 24-31 (its bits 0-7) and word 1's bits 0-11 (its
-	 * bits 8-19); the second copy is word 1's bits 12-31 (QUESTIONS CR9-4).
+	 * bits 8-19); the second copy, the one used, is word 1's bits 12-31
+	 * (confirmed: CR9-answers.md, CR9-4).
 	 */
 	first = (data[0] >> 24) | ((data[1] & 0xfff) << 8);
 	value = data[1] >> 12;
@@ -64,13 +61,16 @@ int check_socid(unsigned int *ddr_id, char *chip_name)
 		return -1;
 
 	/*
-	 * Stored before the variant is looked at, so an unknown variant still
-	 * gives the DDR id (QUESTIONS CR9-4).
+	 * DDR_CHIP_ID does not parenthesise its arguments, so they are plain
+	 * variables (CR9-answers.md, first point). Stored before the variant
+	 * is looked at, so an unknown variant still gives the DDR id
+	 * (confirmed: CR9-answers.md, CR9-4).
 	 */
+	vendor = (value >> 11) & 0xf;
+	type = (value >> 15) & 1 ? TYPE_DDR3 : TYPE_DDR2;
+	capacity = (value >> 7) & 0xf;
 	if (ddr_id)
-		*ddr_id = DDR_CHIP_ID((value >> 11) & 0xf,
-				      (value >> 15) & 1 ? TYPE_DDR3 : TYPE_DDR2,
-				      (value >> 7) & 0xf);
+		*ddr_id = DDR_CHIP_ID(vendor, type, capacity);
 
 	variant = value >> 16;
 	if (variant >= sizeof(names) / sizeof(names[0]))

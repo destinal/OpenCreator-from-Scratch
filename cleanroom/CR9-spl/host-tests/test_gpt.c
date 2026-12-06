@@ -9,14 +9,18 @@ int main(void)
 		const char *name;
 		unsigned int offset, size;
 	} want[] = {
-		{ "uboot", 0, 2048 },
+		{ "xboot", 0, 2048 },
 		{ "kernel", 2048, 16384 },
-		{ "kernel2", 18432, 16384 },
-		{ "rootfs", 34816, 409600 },
-		{ "userdata", 444416, 0 },
+		{ "rootfs", 18432, 409600 },
+		{ "kernel2", 428032, 16384 },
+		{ "rootfs2", 444416, 409600 },
+		{ "ota", 854016, 2048 },
+		{ "usershare", 856064, 1048576 },
+		{ "userdata", 1904640, 0 },
 	};
 	static const char *const missing[] = {
 		"", "kerne", "kernel3", "Kernel", "kernel ", " kernel", "boot", "userdat",
+		"xboot2", "ota0", "rootfs3",
 	};
 	unsigned int i, offset, size;
 
