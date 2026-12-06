@@ -58,7 +58,8 @@ show() {  # PICTURE: once per change
 # wifi_from_file FILE: the network named in FILE written into $WPA_CONF. Says what it did
 # without the name or the password. 0 when the configuration was written.
 wifi_from_file() {
-    # (the values stay in shell variables; wpa_passphrase reads the password on its input)
+    # (the values stay in shell variables and go to the file by the shell's own printf: no
+    # other program is given the password)
     ssid=$(tr -d '\r' < "$1" | sed -n 's/^[[:space:]]*ssid[[:space:]]*=[[:space:]]*//p' | head -n 1)
     pass=$(tr -d '\r' < "$1" | sed -n 's/^[[:space:]]*password[[:space:]]*=//p' | head -n 1)
     if [ -z "$ssid" ]; then
@@ -77,14 +78,16 @@ wifi_from_file() {
         : > "$WIFI_DIR/.ocfs-made"
     fi
     if [ -n "$pass" ]; then
-        blk=$(printf '%s\n' "$pass" | wpa_passphrase "$ssid" 2>/dev/null) || blk=
-        case $blk in
-        *psk=*) printf '%s\n' "$blk" | grep -v '^[[:space:]]*#psk=' >> "$new"; unset blk ;;
-        *)
-            rm -f "$new"; umask "$old"; unset pass blk
+        # (written as the passphrase itself, as the screen's Wi-Fi page saves one;
+        # wpa_passphrase would make a key of it, but takes the passphrase only from a
+        # terminal or from its command line, where other programs could read it)
+        n=${#pass}
+        if [ "$n" -lt 8 ] || [ "$n" -gt 63 ]; then
+            rm -f "$new"; umask "$old"; unset pass
             say "Wi-Fi: the password in $WIFI_FILE is not usable (8 to 63 characters): not used"
-            return 1 ;;
-        esac
+            return 1
+        fi
+        printf 'network={\n\tssid="%s"\n\tpsk="%s"\n}\n' "$ssid" "$pass" >> "$new"
     else
         printf 'network={\n\tssid="%s"\n\tkey_mgmt=NONE\n}\n' "$ssid" >> "$new"
     fi

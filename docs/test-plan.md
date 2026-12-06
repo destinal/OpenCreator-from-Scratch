@@ -493,3 +493,17 @@ printer seconds with `MCU 'mcu' shutdown: Stepper too far in past` while the hos
 rose from 6 to 12 (the emulator's timing under load); and after that abort OpenCreator
 cancelled two new prints at their start ("no filament detected in selected T0") until the
 printer was switched off and on.
+
+### The Wi-Fi file on a USB stick (2026-12-05, package d8792c16)
+
+Emulator, no speed-ups: an all-zero eMMC, erased chips, no USB Ethernet adapter, the
+emulator's Wi-Fi with its two test networks.
+
+| Step | Seen |
+|---|---|
+| No network | `ocfs fetch: waiting for a network: ...`, and the screen's picture "no network yet" with the file's name and its two lines, upright |
+| A stick with `ocfs-wifi.txt` naming the open test network | `ocfs fetch: Wi-Fi: a USB stick with ocfs-wifi.txt`, `... is saved (the password is not shown) ...`, `the network is up`, both commits fetched, the printer restarts |
+| The second start | `usershare was cleared by OCFS at an earlier start: nothing to move aside`, the install, `Root login added: user opencreator`, `ocfs first boot: done` |
+| After the install | OpenCreator joins the saved network by itself; `ocfs network steps: the network is up` |
+| A stick naming the network with a password | **Failed in this package**: `the password in ocfs-wifi.txt is not usable`. The image's `wpa_passphrase` reads a passphrase only from a terminal. Corrected after it: the step writes the network's entry itself (tested on the build machine with the image's own shell); to be seen on a printer with the next package |
+| The password on the console | not there (searched) |

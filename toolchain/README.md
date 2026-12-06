@@ -58,3 +58,26 @@ more, and MSA is asked for with `-mmsa` as in mainline.
 - On a real XBurst2 processor: self-checking programs, and one benchmark built for
   `mips32r2`, `mips32r5` and `xburst2` with the same compiler, so that the tuning's worth
   is a measured number.
+
+## Measured on a real XBurst2 (2026-12-05)
+
+An X2000E board (two XBurst2 cores; not the Creator 5's X2600), in a recovery Linux run from
+RAM, kernel 6.6. `tests/bench.c` built with Ingenic's own GCC 12.1 (static, o32, 64-bit FPU
+mode, 2008 NaN), three passes, best of three in milliseconds. Every row of every pass gave
+the expected result.
+
+| Kernel | mips32r2 | mips32r5 | xburst2 | xburst2 -O3 | xburst2 -mmsa -O3 |
+|---|---|---|---|---|---|
+| sum_mix | 18.0 | 19.2 | 19.2 | 19.3 | 18.7 |
+| int_to_double | 24.9 | 24.9 | 24.8 | 24.8 | 24.9 |
+| dot | 39.1 | 39.7 | 39.5 | 39.3 | 39.7 |
+| count_if | 36.0 | 29.5 | 38.5 | 38.4 | 35.9 |
+| walk | 90.2 | 96.5 | 97.4 | 94.7 | 97.3 |
+| saxpy_i | 26.8 | 30.0 | 30.4 | 30.0 | 13.1 |
+| isqrt | 121.6 | 112.2 | 119.1 | 119.1 | 123.5 |
+
+What it says: on these kernels Ingenic's XBurst2 tuning is not faster than plain MIPS32r2
+code from the same compiler; MSA code runs, and is 2.3 times faster on the one kernel GCC
+vectorises. So the tuning is carried over to build as the modding group builds (its Python
+is built with `-march=xburst2`), not for speed. The figures for this port's own GCC 14 are
+not measured yet. Nothing here says anything about the Creator 5's own board.

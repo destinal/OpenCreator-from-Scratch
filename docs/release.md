@@ -39,8 +39,14 @@ the cloner does not expect is not added to it until the cloner has been seen to 
 - **The printer needs the internet once**, before OpenCreator is installed, and how
   (docs/first-network.md): a USB Ethernet adapter, or `ocfs-wifi.txt` on a USB stick; wipe
   the stick afterwards.
-- **The installed system has OpenCreator's default login**, as every OpenCreator printer
-  has (its installer's own step sets it up; OCFS writes no password or key of its own).
+- **The installed system has OpenCreator's login**, as every OpenCreator printer has: the
+  user `opencreator`, with root's rights, added by OpenCreator's own installer step
+  (`enable-root.sh`, run unchanged at the end of OCFS's first boot; the console says
+  `Root login added: user opencreator`). Its password is the one OpenCreator's own
+  documentation gives; OCFS neither chooses nor stores one, and writes no password or key
+  into the image. **Change it**: log in (SSH, or the serial console) and run `passwd`. The
+  change is kept across restarts and across OCFS updates (the account files in
+  `/usr/prog/etc` are never replaced once they exist).
 - **An erased printer has no calibration.** OpenCreator's welcome prompt says the settings
   were imported from FlashForge's calibration; on an erased printer there was nothing to
   import and defaults are in force. Calibrate (tool offsets, Z offsets, dock positions,

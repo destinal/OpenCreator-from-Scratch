@@ -1,0 +1,40 @@
+arch/mips: an XBurst2 target variant (-march=xburst2)
+
+OCFS: lets the internal toolchain be built with XBurst2 as its default
+architecture, with 2008 NaN. Written for OCFS (GPL-2.0-or-later, as Buildroot).
+
+--- a/arch/Config.in.mips	2026-12-05 18:05:10.004916128 -0700
++++ b/arch/Config.in.mips	2026-12-05 18:05:10.015380484 -0700
+@@ -63,6 +63,15 @@
+ 	bool "Generic MIPS32R6"
+ 	depends on !BR2_ARCH_IS_64
+ 	select BR2_MIPS_CPU_MIPS32R6
++config BR2_mips_xburst2
++	bool "Ingenic XBurst2"
++	depends on !BR2_ARCH_IS_64
++	select BR2_MIPS_CPU_MIPS32R2
++	help
++	  Ingenic's XBurst2 cores (X2000, X2600, ...): MIPS32 release 2
++	  instructions with the compiler's XBurst2 tuning
++	  (-march=xburst2). Needs a GCC and binutils that know the
++	  name: OCFS's patches in toolchain/patches. 2008 NaN only.
+ config BR2_mips_interaptiv
+ 	bool "interAptiv"
+ 	depends on !BR2_ARCH_IS_64
+@@ -211,7 +220,7 @@
+ choice
+ 	prompt "Target NaN"
+ 	default BR2_MIPS_ENABLE_NAN_2008
+-	depends on BR2_mips_32r5 || BR2_mips_64r5
++	depends on BR2_mips_32r5 || BR2_mips_64r5 || BR2_mips_xburst2
+ 	help
+ 	  MIPS supports two different NaN encodings, legacy and 2008.
+ 	  Information about MIPS NaN encodings can be found here:
+@@ -255,6 +264,7 @@
+ 	default "m6201"		if BR2_mips_m6250
+ 	default "p5600"		if BR2_mips_p5600
+ 	default "mips32r2"	if BR2_mips_xburst
++	default "xburst2"	if BR2_mips_xburst2
+ 	default "mips64"	if BR2_mips_64
+ 	default "mips64r2"	if BR2_mips_64r2
+ 	default "mips64r3"	if BR2_mips_64r3

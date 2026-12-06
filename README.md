@@ -39,6 +39,11 @@ What has been seen working, and where (details and the checks' own words in
   - **The Wi-Fi chip's firmware** is part of the driver's source as a table of bytes, as in
     every distribution of Realtek's driver; the driver is built here, the firmware inside
     it has no source.
+- **A login, as on every OpenCreator printer.** The installed system has the user
+  `opencreator` with root's rights. It is added by OpenCreator's own installer step, which
+  OCFS runs unchanged; the password is the one OpenCreator's documentation gives. OCFS
+  writes no password or key into the image. Change the password after the first boot:
+  log in and run `passwd` (it is kept across restarts and updates).
 - **Nothing of FlashForge's in the image.** The goal: the eMMC image (the `.ingenic` package
   and everything first boot makes from it) contains no FlashForge binaries, scripts or data.
   An audit on 2026-12-05 compared the installed third-party stack, which the package had

@@ -5,8 +5,9 @@
 set -eu
 cd "$(dirname "$0")"
 R=${1:-40}
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 printf '#define EXPECT_ROUNDS %s\nstatic const unsigned long long expected[] = { 0 };\n' "$R" > expect.h
-cc -O1 -ffp-contract=off -o /tmp/ocfs-bench-host bench.c tune.c
+cc -O1 -ffp-contract=off -o "$T/bench-host" bench.c tune.c
 { printf '/* made by make-expect.sh */\n#define EXPECT_ROUNDS %s\nstatic const unsigned long long expected[] = {\n' "$R"
-  /tmp/ocfs-bench-host --expect; printf '};\n'; } > expect.h.new
-mv expect.h.new expect.h; rm -f /tmp/ocfs-bench-host
+  "$T/bench-host" --expect; printf '};\n'; } > expect.h.new
+mv expect.h.new expect.h

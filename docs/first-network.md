@@ -40,7 +40,8 @@ folder with two lines:
 
 Plug the stick into the printer. The printer reads the file, writes the network into its
 Wi-Fi configuration (`/usr/prog/wifi/wpa_supplicant.conf`, where OpenCreator keeps the
-saved networks; readable by root only; the password is stored as the key derived from it)
+saved networks; readable by root only; the password is stored there as it is, as the
+screen's Wi-Fi page stores one)
 and joins. Networks the printer had saved before stay.
 
 **The password is not shown anywhere**: not on the console, not in a log. The console says
