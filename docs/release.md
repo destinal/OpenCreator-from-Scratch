@@ -1,7 +1,7 @@
 # Release readiness
 
 What a public release of the package on GitHub needs, and where each point stands
-(2026-12-05). Nothing has been published; publishing is the owner's decision.
+(2026-12-06). Publishing is the owner's decision; the first release, 0.1.0, is being prepared.
 
 ## The notice every release carries
 
@@ -23,7 +23,7 @@ the cloner does not expect is not added to it until the cloner has been seen to 
 | Point | State |
 |---|---|
 | **Name** | `OCFS-creator5-<version>.ingenic` (full: MBR, GPT, OCFS's SPL) and `OCFS-creator5-<version>-keep-spl.ingenic` (the boot area untouched). One package for the Creator 5 and the Creator 5 Pro. For an emulator-only release the full package is the one scribbler uses; for hardware see plan Q27 before choosing which to offer |
-| **Version** | `build.sh` takes `OCFS_VERSION` (default `0.0.0-dev`); it is in the file name, in `/etc/ocfs-release` and in first boot's console line. Proposed: `0.1.0` for the first emulator-proven release, pre-release flag set on GitHub, tag `v0.1.0` on the commit it was built from. No version has been assigned yet |
+| **Version** | `build.sh` takes `OCFS_VERSION` (default `0.0.0-dev`); it is in the file name, in `/etc/ocfs-release` and in first boot's console line. The first release is `0.1.0` (the owner's go, 2026-12-06): the first emulator-proven release, pre-release flag set on GitHub, tag `v0.1.0` on the commit it was built from |
 | **SHA-256** | a `SHA256SUMS` file beside the packages, and the sums in the release notes. scribbler should check the sum of what it downloads against a value it carries or fetches from the same release |
 | **Reproducible bytes** | **Partly.** `pack.py` is deterministic: the same inputs give the same package byte for byte. The inputs are not all reproducible yet: the kernel is (fixed build user, host and date); the SPL carries its build date; Buildroot's reproducible mode is not switched on; the Python package and the seed's git repositories carry dates. So two builds of the same commit give different packages. To do before claiming it: `SOURCE_DATE_EPOCH` from the tagged commit through every stage, `BR2_REPRODUCIBLE=y`, a fixed date for the SPL, fixed dates in the seed archives; then two builds on two machines compared |
 | **What the release was built from** | the tag, `sources.lock` at that tag, and `out/sources.seen` (the checksums the build saw) attached to the release |
