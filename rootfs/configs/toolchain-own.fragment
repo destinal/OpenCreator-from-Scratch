@@ -1,0 +1,19 @@
+# OCFS's own toolchain (build.sh, OCFS_TC=own): built by Buildroot from source: GCC 14.3,
+# binutils 2.44, glibc, Linux 5.10 headers (the kernel's line), with Ingenic's XBurst2
+# tuning carried over (toolchain/README.md). Same ABI as Ingenic's toolchain: little endian,
+# o32, hard float, the FPU in 64-bit mode, 2008 NaN; the dynamic linker is
+# ld-linux-mipsn8.so.1 as before.
+BR2_mipsel=y
+BR2_mips_xburst2=y
+# BR2_MIPS_SOFT_FLOAT is not set
+BR2_MIPS_FP32_MODE_64=y
+BR2_MIPS_ENABLE_NAN_2008=y
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OCFS_PATH)/../toolchain/patches"
+BR2_TOOLCHAIN_BUILDROOT=y
+BR2_TOOLCHAIN_BUILDROOT_GLIBC=y
+BR2_KERNEL_HEADERS_5_10=y
+BR2_BINUTILS_VERSION_2_44_X=y
+BR2_GCC_VERSION_14_X=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=y
+# as Ingenic configures its GCC
+BR2_EXTRA_GCC_CONFIG_OPTIONS="--with-odd-spreg-32=yes --with-madd4=no"

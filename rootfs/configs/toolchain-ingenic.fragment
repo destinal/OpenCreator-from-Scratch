@@ -1,0 +1,27 @@
+# Ingenic's prebuilt r6.0.0 toolchain as an external toolchain (build.sh, OCFS_TC=ingenic).
+# target: XBurst2 is a MIPS32 release 5 core: hard float, FPU in 64-bit mode, 2008 NaN
+# (the r6.0.0 toolchain's defaults; its dynamic linker is ld-linux-mipsn8.so.1)
+BR2_mipsel=y
+BR2_mips_32r5=y
+# BR2_MIPS_SOFT_FLOAT is not set
+BR2_MIPS_FP32_MODE_64=y
+BR2_MIPS_ENABLE_NAN_2008=y
+
+# toolchain: Ingenic's r6.0.0 as an external toolchain (GCC 12.1, glibc 2.33, headers 4.4):
+# the C library python-hf and OpenCreator's other binaries are linked against
+BR2_TOOLCHAIN_EXTERNAL=y
+BR2_TOOLCHAIN_EXTERNAL_CUSTOM=y
+BR2_TOOLCHAIN_EXTERNAL_PATH="$(OCFS_TOOLCHAIN)"
+BR2_TOOLCHAIN_EXTERNAL_CUSTOM_PREFIX="mips-xburst2-linux-gnu"
+BR2_TOOLCHAIN_EXTERNAL_GCC_12=y
+BR2_TOOLCHAIN_EXTERNAL_HEADERS_4_4=y
+BR2_TOOLCHAIN_EXTERNAL_CUSTOM_GLIBC=y
+BR2_TOOLCHAIN_EXTERNAL_CXX=y
+# the toolchain also has gfortran and libgomp: Buildroot's check wants them declared
+BR2_TOOLCHAIN_EXTERNAL_FORTRAN=y
+BR2_TOOLCHAIN_EXTERNAL_OPENMP=y
+# glibc 2.33 has no Sun RPC
+# BR2_TOOLCHAIN_EXTERNAL_INET_RPC is not set
+BR2_TOOLCHAIN_EXTERNAL_HAS_SSP=y
+BR2_TOOLCHAIN_EXTERNAL_HAS_SSP_STRONG=y
+

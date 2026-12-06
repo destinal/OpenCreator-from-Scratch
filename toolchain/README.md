@@ -59,6 +59,36 @@ more, and MSA is asked for with `-mmsa` as in mainline.
   `mips32r2`, `mips32r5` and `xburst2` with the same compiler, so that the tuning's worth
   is a measured number.
 
+## The port compiled alone, and its code beside Ingenic's (2026-12-05)
+
+GCC 14.3.0 with the patch builds as a cross compiler proper (`make all-gcc`, configured as
+Ingenic's GCC 12 is: `--with-arch=xburst2 --with-abi=32 --with-float=hard --with-nan=2008
+--with-fp-32=64 --with-odd-spreg-32=yes --with-madd4=no`). Its default output says
+`.module arch=xburst2`, `fp=64`, `.nan 2008`, and is the same as with `-march=xburst2`.
+(A build machine whose own g++ defaults to C++20 or later needs `CXX='g++ -std=gnu++17'`
+for GCC 14's own sources.)
+
+`tests/tune.c` at `-O2`, instruction lines that differ, function by function:
+
+| Function | port: xburst2 against mips32r2 | Ingenic 12: xburst2 against mips32r2 | port xburst2 against Ingenic 12 xburst2 |
+|---|---|---|---|
+| sum_mix | 2 | 2 | 0: identical |
+| int_to_double_sum | 14 | 11 | 11 |
+| dot | 11 | 17 | 10 (same instructions, other order and registers) |
+| count_if | 17 | 4 | 13 |
+| walk | 0 | 0 | 0: identical |
+| saxpy_i | 0 | 0 | 0: identical |
+| isqrt | 28 | 50 | 48 |
+| axpby | 6 | 16 | 16 (same instructions) |
+| interp | 12 | 29 | 90 |
+
+So the tuning is in force (the port's xburst2 code differs from its mips32r2 code where
+Ingenic's does), three functions come out identical to Ingenic's compiler, and the rest
+differ as two GCC versions two years apart differ (the port's mips32r2 code differs from
+Ingenic 12's mips32r2 code in 131 lines of the first seven functions). In
+`int_to_double_sum` the port loads straight into the FPU register (`lwc1`; the pair rule's
+case), where Ingenic's 12 goes through an integer register.
+
 ## Measured on a real XBurst2 (2026-12-05)
 
 An X2000E board (two XBurst2 cores; not the Creator 5's X2600), in a recovery Linux run from

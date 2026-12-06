@@ -211,6 +211,7 @@ the seed at `usershare/modules/` by `post-build.sh`.
 | File | |
 |---|---|
 | `configs/ocfs_creator5_defconfig` | the Buildroot configuration |
+| `configs/toolchain-own.fragment`, `toolchain-ingenic.fragment` | the target and toolchain lines build.sh adds to it: `OCFS_TC=own` (OCFS's toolchain, built from source; `toolchain/README.md`) or `OCFS_TC=ingenic` (Ingenic's prebuilt one; the default until the other is proven) |
 | `busybox.fragment` | BusyBox applets on top of Buildroot's configuration |
 | `dropbear-localoptions.h` | dropbear's SFTP server path |
 | `overlay/` | the init scripts and `mount_mmc_ext4.sh` |

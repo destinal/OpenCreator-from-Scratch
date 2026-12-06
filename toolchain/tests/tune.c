@@ -82,3 +82,40 @@ uint32_t isqrt (uint64_t v)
     }
   return (uint32_t) r;
 }
+
+/* array arithmetic as a numeric library does it: element-wise over doubles, no sum across
+   elements (each element's result is exact in its own right, so vectorising is allowed) */
+void axpby (double *restrict out, const double *restrict a, const double *restrict b, size_t n)
+{
+  for (size_t i = 0; i < n; i++)
+    out[i] = a[i] * 0.5 + b[i] * 0.25 + out[i];
+}
+
+/* an interpreter's inner loop: a small stack machine run from byte codes, one indirect
+   jump (a switch) per operation */
+uint32_t interp (const unsigned char *code, size_t n, uint32_t seed)
+{
+  uint32_t st[16];
+  unsigned sp = 0;
+  for (unsigned i = 0; i < 16; i++)
+    st[i] = seed + i;
+  for (size_t pc = 0; pc < n; pc++)
+    {
+      uint32_t a = st[sp & 15], b = st[(sp - 1) & 15];
+      switch (code[pc] & 7)
+	{
+	case 0: sp++; st[sp & 15] = code[pc]; break;
+	case 1: sp--; st[sp & 15] = a + b; break;
+	case 2: sp--; st[sp & 15] = b - a; break;
+	case 3: sp--; st[sp & 15] = a * b; break;
+	case 4: st[sp & 15] = a ^ (a >> 7); break;
+	case 5: sp++; st[sp & 15] = b; break;
+	case 6: st[sp & 15] = b; st[(sp - 1) & 15] = a; break;
+	default: if (a & 1) pc++; break;
+	}
+    }
+  uint32_t r = 0;
+  for (unsigned i = 0; i < 16; i++)
+    r = r * 31 + st[i];
+  return r;
+}

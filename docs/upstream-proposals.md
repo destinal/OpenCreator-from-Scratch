@@ -86,6 +86,15 @@ printer.
     imported from FlashForge's calibration. On an erased printer nothing was imported and
     the defaults are in force (seen in the emulator). Proposal: say what was really found,
     and lead such a printer to the calibrations before its first print.
+17. **Ready is announced before the docks and filament sensors have reported.** Seen in
+    the emulator, on OpenCreator installed by its own installer and by OCFS alike: a `G28`
+    sent in the second Klipper says it is ready is refused with `Missing dock confirmation
+    for T0..T3; motion blocked`, and a print started then, or just after a
+    `FIRMWARE_RESTART`, is cancelled with `no filament detected in selected T0`; some
+    seconds later, nothing else changed, both work. The buttons read "not pressed" until
+    their first report arrives. Proposal: hold motion and the print start until every
+    dock and filament input has reported once (or say "still reading the docks" instead of
+    an error).
 
 ## For scribbler and nocry (plan Q15, Q16)
 

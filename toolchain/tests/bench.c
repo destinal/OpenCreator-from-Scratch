@@ -24,11 +24,13 @@ struct node { struct node *next; int v; };
 int walk (const struct node *);
 void saxpy_i (int *, const int *, int, size_t);
 uint32_t isqrt (uint64_t);
+void axpby (double *restrict, const double *restrict, const double *restrict, size_t);
+uint32_t interp (const unsigned char *, size_t, uint32_t);
 
 #define N 65536
 static uint32_t u[N];
 static int in[N], out[N];
-static double da[N], db[N];
+static double da[N], db[N], dc[N];
 static unsigned char by[N];
 static struct node nodes[N];
 
@@ -72,9 +74,20 @@ static uint64_t k_isqrt (int r)
   return s;
 }
 
+static uint64_t k_axpby (int r)
+{
+  uint64_t s = 0;
+  memset (dc, 0, sizeof dc);
+  while (r--) axpby (dc, da, db, N);
+  for (int i = 0; i < N; i++) s = ((s << 7) | (s >> 57)) ^ (bits (dc[i]) >> 20) ^ bits (dc[i]);
+  return s;
+}
+static uint64_t k_interp (int r) { uint64_t s = 0; while (r--) s += interp (by, N, (uint32_t) r); return s; }
+
 static const struct { const char *name; uint64_t (*f) (int); } K[] = {
   { "sum_mix", k_sum_mix }, { "int_to_double", k_i2d }, { "dot", k_dot },
   { "count_if", k_count }, { "walk", k_walk }, { "saxpy_i", k_saxpy }, { "isqrt", k_isqrt },
+  { "axpby", k_axpby }, { "interp", k_interp },
 };
 #define NK (sizeof K / sizeof K[0])
 

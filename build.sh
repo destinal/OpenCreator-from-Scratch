@@ -287,11 +287,24 @@ BR_SRC=$WORK/buildroot-$BR_VER           # Buildroot, unpacked
 BR_OUT=$WORK/rootfs-out                  # its build (O=)
 ROOTFS_MAX=104857600                     # the rootfs partitions: 204800 sectors
 
+# The root file system's toolchain: OCFS_TC=ingenic (Ingenic's prebuilt r6.0.0; today's
+# default) or OCFS_TC=own (built by Buildroot from source with the patches of toolchain/;
+# docs/plan.md Q57). Each has its own Buildroot build folder.
+OCFS_TC=${OCFS_TC:-ingenic}
+case $OCFS_TC in
+ingenic) ;;
+own) BR_OUT=$WORK/rootfs-own ;;
+*) die "OCFS_TC must be ingenic or own" ;;
+esac
+HOSTCC_DIR=$WORK/hostcc
+
 brmake() {
     # Buildroot's own make runs one package at a time; BR2_JLEVEL is each package's -j
+    # (the build machine's compilers by way of $HOSTCC_DIR: see stage_rootfs)
     OCFS_TOOLCHAIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0 OCFS_OUT=$OUT \
     OCFS_VERSION=$VERSION BR2_DL_DIR=$DL/buildroot \
-        $NICE make -C "$BR_SRC" O="$BR_OUT" BR2_EXTERNAL="$TOP/rootfs" BR2_JLEVEL="$JOBS" "$@"
+        $NICE make -C "$BR_SRC" O="$BR_OUT" BR2_EXTERNAL="$TOP/rootfs" BR2_JLEVEL="$JOBS" \
+        ${BR_HOSTCC:+HOSTCC="$HOSTCC_DIR/gcc" HOSTCXX="$HOSTCC_DIR/g++"} "$@"
 }
 
 stage_rootfs() {
@@ -303,10 +316,31 @@ stage_rootfs() {
         mv "$WORK/buildroot.part/buildroot-$BR_VER" "$BR_SRC"; rmdir "$WORK/buildroot.part"
         touch "$BR_SRC/.ocfs-unpacked"
     fi
+    # OCFS's changes to Buildroot itself (toolchain/patches/buildroot): once per tree
+    for p in "$TOP/toolchain/patches/buildroot/$BR_VER"/*.patch; do
+        [ -f "$p" ] || continue
+        m=$BR_SRC/.ocfs-applied-$(basename "$p")
+        [ -f "$m" ] && continue
+        patch -d "$BR_SRC" -p1 -s < "$p" || die "rootfs: cannot apply $p to Buildroot"
+        touch "$m"
+    done
     mkdir -p "$BR_OUT" "$OUT" "$DL/buildroot"
+    BR_HOSTCC=
+    if [ "$OCFS_TC" = own ]; then
+        # GCC 14's own sources do not build with a build machine's compiler that defaults
+        # to C23 / C++20 or later: Buildroot is given the build machine's compilers with
+        # the older defaults (a package that names a standard itself still gets its own)
+        mkdir -p "$HOSTCC_DIR"
+        printf '#!/bin/sh\nexec %s -std=gnu17 "$@"\n' "$(command -v gcc)" > "$HOSTCC_DIR/gcc"
+        printf '#!/bin/sh\nexec %s -std=gnu++17 "$@"\n' "$(command -v g++)" > "$HOSTCC_DIR/g++"
+        chmod 755 "$HOSTCC_DIR/gcc" "$HOSTCC_DIR/g++"
+        BR_HOSTCC=1
+    fi
     [ -d "$OUT/seed/installer" ] || stage_firstboot
     [ -d "$OUT/modules" ] || say "rootfs: no out/modules yet (./build.sh modules): the seed gets no kernel modules"
-    brmake ocfs_creator5_defconfig >/dev/null
+    cat "$TOP/rootfs/configs/ocfs_creator5_defconfig" "$TOP/rootfs/configs/toolchain-$OCFS_TC.fragment" > "$BR_OUT/ocfs.defconfig"
+    brmake defconfig BR2_DEFCONFIG="$BR_OUT/ocfs.defconfig" >/dev/null
+    say "rootfs: toolchain: $OCFS_TC"
     # the clean-room parts are local sources that change: always taken afresh
     brmake ocfs-cleanroom-dirclean >/dev/null
     # licence texts (docs/provenance-audit.md, a): Buildroot's own collection for its
