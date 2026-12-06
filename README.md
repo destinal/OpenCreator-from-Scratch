@@ -40,7 +40,7 @@ What has been seen working, and where (details and the checks' own words in
     system, its C library and the compiler's run-time libraries included, is built with
     OCFS's own GCC 14.3.0 and glibc 2.42, built from source (`OCFS_TC=own`; `toolchain/`),
     and the chips' firmware with an Arm compiler and newlib built from Arm's published
-    source (`toolchain/arm/`). With `OCFS_TC=ingenic` (still the build script's default) the
+    source (`toolchain/arm/`). With `OCFS_TC=ingenic` (no longer the build script's default) the
     root file system takes glibc and the run-time libraries from Ingenic's prebuilt
     toolchain instead, and the chips Arm's prebuilt one.
   - **The Wi-Fi chip's firmware** is part of the driver's source as a table of bytes, as in

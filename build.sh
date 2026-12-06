@@ -352,10 +352,10 @@ BR_SRC=$WORK/buildroot-$BR_VER           # Buildroot, unpacked
 BR_OUT=$WORK/rootfs-out                  # its build (O=)
 ROOTFS_MAX=104857600                     # the rootfs partitions: 204800 sectors
 
-# The root file system's toolchain: OCFS_TC=ingenic (Ingenic's prebuilt r6.0.0; today's
-# default) or OCFS_TC=own (built by Buildroot from source with the patches of toolchain/;
-# docs/plan.md Q57). Each has its own Buildroot build folder.
-OCFS_TC=${OCFS_TC:-ingenic}
+# The root file system's toolchain: OCFS_TC=own (the default: built by Buildroot from
+# source with the patches of toolchain/; docs/plan.md Q57) or OCFS_TC=ingenic (Ingenic's
+# prebuilt r6.0.0). Each has its own Buildroot build folder.
+OCFS_TC=${OCFS_TC:-own}
 case $OCFS_TC in
 ingenic) ;;
 own) BR_OUT=$WORK/rootfs-own ;;
