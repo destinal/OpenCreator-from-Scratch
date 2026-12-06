@@ -249,3 +249,64 @@ later. `pll_init`'s caller ignores its return value; `int` returning 0 is fine.*
 *Answered (2026-12-05, dirty room via main): bit order confirmed (copy 2 is the value used); the start bit
 is set by read-modify-write today: now done the same way; done wait unbounded today too;
 ddr_id stored before the variant check confirmed; the caller passes a 32-byte name buffer.*
+
+## CR10 (asked 2026-12-05 by the clean room on `spl_ota_slot.c`; answered the same day)
+
+Each was first implemented as stated under "Now" (the safer reading where there was a choice).
+The dirty room's answers are in [CR10-answers.md](CR10-answers.md); the code's comments and
+`CR10-spl/PROVENANCE.md` now cite them.
+
+**CR10-1: what `CONFIG_SYS_SPL_ARGS_ADDR` and `..._ADDR2` are.** The specification calls them
+command lines and says they differ only in the root partition. U-Boot's GPL `spl.c` assigns
+`CONFIG_SYS_SPL_ARGS_ADDR` to a `char *` without a cast (as a string literal would be), while
+GPL `spl_mmc.c` casts it to `void *` as a read destination (as an address would be). Now: both
+are cast to `char *` and returned, which is right for either form; the host tests run both
+ways. For main: which is it on this board? If they are the texts themselves, the second one
+(about the length of a command line) is new in the SPL with this file, since nothing else
+names it; it is NOT in the measured size. Does it count towards the 450 bytes, or was it already
+in the 22 248?
+*Answered (2026-12-05, dirty room via main): string literals on this board (the address form
+is for NOR boards only); the cast is right and stays. Both texts were already in the SPL (and in
+the stand-in the 22 248 bytes were measured with); they do not count against the 450 bytes. The
+test build with the texts now uses this board's root partitions (mmcblk0p2, mmcblk0p4).*
+
+**CR10-2: the compiler and flags behind the 450-byte budget.** The specification does not say
+how the SPL is compiled. Measured here with clang 23 (and zig cc 0.17) for MIPS32r2, `-Os -G0
+-fno-stack-protector`, no unwind tables: non-PIC (`-fno-pic -mno-abicalls`) 426 bytes (388 of code,
+38 of strings and the flag); PIC (`-fpic -mabicalls`) 474 bytes, over the budget. Now: the
+non-PIC figure is taken as the one that counts (`make size` checks it and also prints the PIC
+figure). For main: please measure the object in the real tree with its own cross compiler. If it
+is over, the two optional read-error stops (CR10-3) can go: that saves 24 bytes (402 non-PIC,
+450 PIC here).
+*Answered (2026-12-05, dirty room via main): the SPL is built non-PIC (Ingenic's GCC 12.1,
+`-Os -G 0 -fno-pic -mno-abicalls`, sections garbage-collected; MIPS32r2 o32), so the non-PIC
+figure is the one that counts. Built in the real tree as it is: 364 bytes of code in
+`spl_ota_load_kernel`; the whole SPL 22 240 of 22 528 bytes, 288 free (8 bytes fewer than
+with the stand-in). The read-error stops stay.*
+
+**CR10-3: read errors of the kernel, and the stop line.** The specification allows a clean
+version to stop on a read error of the kernel's header or image (today the boot goes on). Now:
+it stops, with the same one line as for a missing partition, `<name>: cannot load` (e.g.
+`kernel2: cannot load`), then `hang()`; no flush, no fall-back. Two different texts did not fit
+the budget (457 bytes). Today's line names "kernel" for either slot (not required); this one
+names the partition actually chosen. A failed read of the ota sector is not an error: it
+chooses the first slot, as the specification asks.
+*Answered (2026-12-05, dirty room via main): confirmed; nothing after this function relies on
+going on after such an error, and the line naming the slot actually chosen is fine.*
+
+**CR10-4: two declarations taken from general knowledge of U-Boot.** The file relies on
+`<common.h>` declaring `hang()` as not returning (the function ends with it) and declaring
+`flush_cache_all()`. The clean room did not open `common.h` (not on its list). For main: please
+confirm both in the tree, or say which header to include.
+*Answered (2026-12-05, dirty room via main): `hang()` is declared not returning in `<common.h>`.
+`flush_cache_all()` is declared in no header the file may include (only in an Ingenic header
+without licence text, not to be included); GCC 12 warned of an implicit declaration, an error
+from GCC 14. The file now declares `void flush_cache_all(void);` itself, and the stand-in
+`common.h` no longer declares it, so the host build fails without it.*
+
+Readings taken straight from the specification, recorded and not asked: only the 11 bytes
+`ota:kernel2` are compared, so `ota:kernel20` or `ota:kernel2` followed by anything chooses the
+second slot, while `ota:kernel` alone, `ota:kernel3` and the flag in other case or with a leading
+space choose the first; the comparison is a loop in the file (no `memcmp`/`strncmp`, so that it
+needs nothing more from the SPL's string library); the count is `ceil(size / 512)` with 512 as
+the specification says (not `mmc->read_bl_len`).
