@@ -17,8 +17,8 @@
 #              the clean room has written CR6 -> out/modules/
 #   python     python-hf for the c5 target with build-python-13 (Python 3.13, Klippy's
 #              packages, Kalico's c_helper.so) -> out/seed/stack/python-hf-c5-release.zip
-#   kalico     Kalico's host tree and OpenCreator's files at their pinned commits, each as
-#              a small repository first boot clones from -> out/seed/stack/*.git
+#   kalico     the commits of Kalico's host tree and OpenCreator's files that first boot
+#              fetches from their upstream (not carried) -> out/seed/stack/pins
 #   chips      Kalico for the printer's four controller chips, from the commit OpenCreator
 #              names for them, with Arm's GNU toolchain 13.2.Rel1 -> out/seed/mcu/ (the four
 #              .hex files, SHA256SUMS, VERSION), which the printer flashes at power-on
@@ -314,7 +314,8 @@ stage_rootfs() {
     # the image at /usr/share/licenses, and out/legal-info goes with a release
     rm -rf "$OUT/legal-info"; mkdir -p "$OUT/legal-info/other"
     if brmake legal-info > "$WORK/legal-info.log" 2>&1; then
-        cp "$BR_OUT/legal-info/manifest.csv" "$OUT/legal-info/buildroot-manifest.csv"
+        # (its lines for OCFS's own packages name the build machine's folder: "." instead)
+        sed "s#$TOP/rootfs/\.\./#./#g; s#$TOP/#./#g" "$BR_OUT/legal-info/manifest.csv" > "$OUT/legal-info/buildroot-manifest.csv"
         cp -R "$BR_OUT/legal-info/licenses" "$OUT/legal-info/buildroot"
     else
         say "rootfs: WARNING: Buildroot's legal-info failed ($WORK/legal-info.log): no licence texts for its packages"
@@ -447,59 +448,20 @@ python_zip() {
     git -C "$DL/kalico-c5" rev-parse "$(lock_get kalico-c5 3):klippy/chelper" > "$OUT/seed/stack/python-hf-chelper-tree"
     say "python: $OUT/seed/stack/python-hf-c5-release.zip ($(wc -c < "$OUT/seed/stack/python-hf-c5-release.zip") bytes)"
 }
-# A pinned checkout as a small repository to clone from on the printer: one commit, on the
-# branch OpenCreator's installer asks for, so its own steps clone it as they would GitHub.
-#
-# With SPARSE (a file of git sparse-checkout patterns) and UPSTREAM (the repository's public
-# URL): the same commit, but without the objects of the files the patterns leave out. The
-# seed is then a partial repository whose missing objects are upstream's to give
-# (firstboot/steps/shims-install/git clones from it; docs/provenance-audit.md, g).
-seed_repo() {  # NAME BRANCH DEST [SPARSE UPSTREAM]
-    fetch_one "$1"
-    ver=$(lock_get "$1" 3)
-    git -C "$DL/$1" branch -q -f ocfs-pin "$ver"
-    rm -rf "$3"; git init -q --bare "$3"
-    if [ -n "${4:-}" ]; then
-        oid=$(git -C "$DL/$1" hash-object -w "$4")
-        git -C "$3" -c protocol.file.allow=always fetch -q --depth 1 --filter="sparse:oid=$oid" \
-            --upload-pack "git -c uploadpack.allowFilter=true upload-pack" \
-            "file://$DL/$1" "ocfs-pin:refs/heads/$2"
-    else
-        git -C "$3" fetch -q --depth 1 "file://$DL/$1" "ocfs-pin:refs/heads/$2"
-    fi
-    git -C "$3" symbolic-ref HEAD "refs/heads/$2"
-    git -C "$3" gc -q --prune=now
-    [ "$(git -C "$3" rev-parse HEAD)" = "$ver" ] || die "$1: the seed repository is not at $ver"
-    # (FETCH_HEAD names the build machine's folder it was fetched from)
-    rm -rf "$3/hooks" "$3/description" "$3/info/exclude" "$3/FETCH_HEAD"
-    if [ -n "${4:-}" ]; then
-        # the configuration named the build machine's folder as the giver of the missing
-        # objects: upstream is, and the seed may be cloned from with a filter
-        printf '[core]\n\trepositoryformatversion = 1\n\tfilemode = true\n\tbare = true\n[extensions]\n\tpartialClone = origin\n[remote "origin"]\n\turl = %s\n\tpromisor = true\n\tpartialclonefilter = blob:none\n[uploadpack]\n\tallowFilter = true\n\tallowAnySHA1InWant = true\n' "$5" > "$3/config"
-        # none of the left-out files' objects may be there
-        git -C "$3" ls-tree -r HEAD | while read -r _ _ b f; do
-            case $f in
-            *.ko|*.pyc|mcu-firmware/*.hex)
-                GIT_NO_LAZY_FETCH=1 git -C "$3" cat-file -e "$b" 2>/dev/null &&
-                    { echo "$f is in the seed repository"; exit 1; } ;;
-            esac
-        done || die "$1: the filtered seed still holds a prebuilt file"
-    fi
-}
-
-# Kalico's host tree and OpenCreator's files (LoopScript, the printer's configuration, the
-# four chips' firmware as the modding group publishes it in opencreator-fs/mcu-firmware).
-# The chips' firmware is built by the stage `chips`.
+# Kalico's host tree and OpenCreator's files (LoopScript, the printer's configuration) are
+# NOT carried in the package (docs/plan.md Q55): the printer fetches them from their
+# upstream at first boot (firstboot/steps/fetch.sh). The seed only names what to fetch:
+# NAME URL COMMIT BRANCH (the branch OpenCreator's installer asks for).
 stage_kalico() {
     S=$OUT/seed/stack; mkdir -p "$S"
-    seed_repo kalico-c5 something "$S/kalico.git"
-    # OpenCreator's tree without its prebuilt files: kernel modules for FlashForge's kernels
-    # (OCFS's kernel has those drivers built in), the group's own chip firmware builds (OCFS
-    # flashes its own, stage `chips`), test byte code. The text files beside them stay.
-    printf '/*\n!*.ko\n!*.pyc\n!/mcu-firmware/*.hex\n' > "$S/opencreator-fs.sparse"
-    seed_repo opencreator-fs main "$S/opencreator-fs.git" "$S/opencreator-fs.sparse" \
-        "$(lock_get opencreator-fs 4)"
-    say "kalico: $S/kalico.git ($(du -sk "$S/kalico.git" | cut -f1) KiB), $S/opencreator-fs.git ($(du -sk "$S/opencreator-fs.git" | cut -f1) KiB)"
+    rm -rf "$S/kalico.git" "$S/opencreator-fs.git" "$S/opencreator-fs.sparse"
+    {
+        echo "opencreator-fs $(lock_get opencreator-fs 4) $(lock_get opencreator-fs 3) main"
+        echo "kalico $(lock_get kalico-c5 4) $(lock_get kalico-c5 3) something"
+    } > "$S/pins"
+    grep -c . "$S/pins" | grep -qx 2 && ! grep -qv '^[a-z-]* https://[^ ]* [0-9a-f]\{40\} [a-z]*$' "$S/pins" ||
+        die "kalico: the pins for first boot's fetch are not two full commit ids"
+    say "kalico: first boot fetches $(tr '\n' ';' < "$S/pins")"
 }
 
 # ---- the four controller chips' firmware (docs/plan.md Q33) ----

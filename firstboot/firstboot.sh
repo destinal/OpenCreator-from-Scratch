@@ -16,8 +16,11 @@
 #                early hook and launcher, CR1's start-up script with the printer's model),
 #                nginx's folder
 #   4. userdata  CR3's default calibration files where the printer has none
-#   5. stack     OpenCreator's own install steps, from the seed (firstboot/steps/install.sh),
-#                where userdata has no OpenCreator yet: no network is needed for them; what
+#   5. stack     where userdata has no OpenCreator yet: its file tree and its Kalico are
+#                fetched from their repositories once the printer has a network (in the
+#                background, firstboot/steps/fetch.sh; the printer then restarts), and the
+#                next boot runs OpenCreator's own install steps (firstboot/steps/install.sh);
+#                what
 #                does need one (Moonraker, the web interface, Entware) follows in the
 #                background once the printer has a network (firstboot/steps/network.sh)
 #   6. settle    what a kept OpenCreator install needs for OCFS: the camera streamer, and
@@ -37,12 +40,14 @@ DATA=$R/usr/data
 SHARE=${OCFS_SHARE:-$R/usr/share/ocfs}
 SEED=$SHARE/seed
 STAMP=$PROG/.ocfs-firstboot
+GUARDED=$PROG/.ocfs-guarded
 ETC_SUMS=$PROG/.ocfs-etc.md5
 ASIDE=$PROG/before-ocfs
 OC=$DATA/opencreator
 VERSION=$(cat "$R/etc/ocfs-version" 2>/dev/null || echo unknown)
 LOG=$DATA/ocfs/firstboot.log
 failed=
+waiting=
 
 say() {
     echo "ocfs first boot: $*"
@@ -83,6 +88,10 @@ guard() {
     step=guard
     if [ -f "$STAMP" ]; then
         say "usershare was set up by OCFS $(cat "$STAMP"): nothing to move aside"
+    elif [ -f "$GUARDED" ]; then
+        # a first boot that is waiting for the fetch has done this already: what is on
+        # usershare under these names now is OCFS's own
+        say "usershare was cleared by OCFS at an earlier start: nothing to move aside"
     else
         for name in $FF_NAMES; do aside "$name"; done
         # FlashForge's Moonraker: OpenCreator's installer would delete it when it installs
@@ -98,6 +107,7 @@ guard() {
             cmp -s "$PROG/logo.jpeg" "$OC/logo.jpeg.stock"; then
             aside logo.jpeg
         fi
+        : > "$GUARDED"
     fi
     # Whatever the stamp says: no kernel module on usershare but OCFS's three, and no panel
     # script. These are checked at every run because loading one locks the kernel up.
@@ -245,7 +255,15 @@ stack() {
         *) say "the touchscreen gave no model: it is asked again after the install" ;;
         esac
     fi
-    say "installing OpenCreator from the seed (a few minutes; no network needed)"
+    # OpenCreator's file tree and its Kalico are not in the package (docs/plan.md Q55): the
+    # fetch step gets them once the printer has a network, and restarts the printer
+    if [ -z "$R" ] && ! cmp -s "$SEED/stack/pins" "$DATA/ocfs/fetch/complete"; then
+        : > "$DATA/ocfs/stack-fetch.pending"
+        say "OpenCreator is fetched once the printer has a network (a USB Ethernet adapter, or a USB stick with the file ocfs-wifi.txt); then the printer restarts and installs it"
+        waiting=1
+        return 0
+    fi
+    say "installing OpenCreator from the fetched commits (a few minutes; no network needed)"
     sh "$SHARE/firstboot/steps/install.sh" || { fail "the OpenCreator install did not finish"; return 1; }
     usershare
 }
@@ -289,8 +307,11 @@ usershare
 [ -n "$R" ] || [ ! -f "$SHARE/firstboot/steps/mcu.sh" ] || sh "$SHARE/firstboot/steps/mcu.sh" early
 userdata
 stack
-settle
-if [ -z "$failed" ]; then
+[ -n "$waiting" ] || settle
+if [ -n "$waiting" ] && [ -z "$failed" ]; then
+    sync
+    say "waiting for the fetch: it goes on at the next start"
+elif [ -z "$failed" ]; then
     echo "$VERSION" > "$STAMP.new" && mv "$STAMP.new" "$STAMP"
     sync
     say "done"

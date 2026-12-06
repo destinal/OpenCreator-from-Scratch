@@ -53,7 +53,9 @@ SRC=${BR2_EXTERNAL_OCFS_PATH:?}/..
 FB=$T/usr/share/ocfs/firstboot
 rm -rf "$FB"; mkdir -p "$FB"
 cp "$SRC/firstboot/firstboot.sh" "$FB/firstboot.sh"
+rm -rf "$FB/steps" "$FB/pictures"
 [ ! -d "$SRC/firstboot/steps" ] || cp -R "$SRC/firstboot/steps" "$FB/steps"
+[ ! -d "$SRC/firstboot/pictures" ] || { mkdir -p "$FB/pictures" && cp "$SRC/firstboot/pictures/"*.jpeg "$FB/pictures/"; }
 mkdir -p "$T/usr/share/ocfs/seed/usershare"
 cp -R "$SRC/firstboot/usershare/." "$T/usr/share/ocfs/seed/usershare/"
 # what first boot puts on userdata where a printer has none (the web interface's nginx
@@ -98,6 +100,13 @@ if [ -f "$T/usr/sbin/nginx" ]; then
     chmod 755 "$T/usr/sbin/nginx.ocfs-new"; mv "$T/usr/sbin/nginx.ocfs-new" "$T/usr/sbin/nginx"
 fi
 
+# licence texts (build.sh collects them into out/legal-info before the image is made);
+# before the check below, which reads them too
+if [ -d "$OCFS_OUT/legal-info" ]; then
+    rm -rf "$T/usr/share/licenses"; mkdir -p "$T/usr/share/licenses"
+    cp -R "$OCFS_OUT/legal-info/." "$T/usr/share/licenses/"
+fi
+
 # check: nothing in the image names the build machine's folders (a path of the build tree
 # or of the builder's home folder in a script, a configuration record or a program)
 for d in "$(cd "$SRC" && pwd)" "${HOME:-}"; do
@@ -123,10 +132,11 @@ bad=$(find "$T" \( -iname 'stock-logo*' -o -iname 'V4L2_FWUpdate*' -o -iname 'x1
     -o -iname 'VDS_V*.hex' \) 2>/dev/null | head -n 5)
 [ -z "$bad" ] || die "FlashForge material in the image: $bad"
 
-# licence texts (build.sh collects them into out/legal-info before the image is made)
-if [ -d "$OCFS_OUT/legal-info" ]; then
-    rm -rf "$T/usr/share/licenses"; mkdir -p "$T/usr/share/licenses"
-    cp -R "$OCFS_OUT/legal-info/." "$T/usr/share/licenses/"
-fi
+# The package carries neither OpenCreator's file tree nor its Kalico (docs/plan.md Q55):
+# the printer fetches them. No git repository may be in the seed, and none of their files.
+bad=$(find "$T/usr/share/ocfs" \( -name '*.git' -o -name 'printer*.cfg' -o -name klippy -o -name 'creator5_*.py' \) 2>/dev/null | head -n 5)
+[ -z "$bad" ] || die "OpenCreator's or Kalico's files in the image (they are fetched, not shipped): $bad"
+[ -s "$T/usr/share/ocfs/seed/stack/pins" ] || [ ! -d "$T/usr/share/ocfs/seed/stack" ] ||
+    die "the seed names no commits for first boot to fetch (seed/stack/pins)"
 
 exit 0

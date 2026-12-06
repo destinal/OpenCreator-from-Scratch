@@ -43,7 +43,8 @@ if [ ! -f "$DATA/ocfs/install.log" ]; then
 fi
 
 S=$SEED/stack
-[ -f "$S/python-hf-c5-release.zip" ] && [ -d "$S/kalico.git" ] && [ -d "$S/opencreator-fs.git" ] &&
+# (OpenCreator's files and Kalico are fetched, not carried: the seed names their commits)
+[ -f "$S/python-hf-c5-release.zip" ] && [ -s "$S/pins" ] && [ ! -e "$S/kalico.git" ] && [ ! -e "$S/opencreator-fs.git" ] &&
     [ -f "$S/grumpyscreen/grumpyscreen" ] && [ -f "$S/ustreamer/ustreamer" ] &&
     ls "$SEED"/installer/soc/wheels/*.whl >/dev/null 2>&1
 result seed $?
@@ -55,7 +56,7 @@ result install-log $? "$(grep -c ' step ' "$DATA/ocfs/install.log") steps logged
     [ "$(cat "$PY/.bundle-url" 2>/dev/null)" = "file://$S/python-hf-c5-release.zip" ]
 result python $? "$("$PY/bin/python3.13" -V 2>&1), from $(cat "$PY/.bundle-url" 2>/dev/null)"
 
-want=$(git --git-dir="$S/kalico.git" rev-parse HEAD 2>/dev/null)
+want=$(awk '$1 == "kalico" { print $3 }' "$S/pins" 2>/dev/null)
 have=$(git -C "$K" rev-parse HEAD 2>/dev/null)
 origin=$(git -C "$K" remote get-url origin 2>/dev/null)
 # (OpenCreator's updater brings the checkout to its branch's newest commit once it has a
@@ -69,7 +70,7 @@ cmp -s "$PY/chelper/c_helper.so" "$K/klippy/chelper/c_helper.so" &&
     (cd "$K/klippy" && PATH=/bin:/usr/bin "$OC/klipper/klippy-env/bin/python" -c 'import chelper; chelper.get_ffi()') 2>/tmp/ocfs-4b.err
 result chelper $? "$(head -n 1 /tmp/ocfs-4b.err 2>/dev/null)"
 
-want=$(git --git-dir="$S/opencreator-fs.git" rev-parse HEAD 2>/dev/null)
+want=$(awk '$1 == "opencreator-fs" { print $3 }' "$S/pins" 2>/dev/null)
 have=$(git -C "$OC/opencreator-fs" rev-parse HEAD 2>/dev/null)
 origin=$(git -C "$OC/opencreator-fs" remote get-url origin 2>/dev/null)
 # (OpenCreator's updater may have moved the checkout on since: then only the origin is checked)

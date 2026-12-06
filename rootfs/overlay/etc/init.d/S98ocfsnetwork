@@ -4,10 +4,17 @@
 # (firstboot/steps/network.sh in the sources: Entware, Moonraker, the web interfaces). They
 # need a network, which a printer may only get later, so they run in the background at
 # every boot until they have finished (/usr/data/ocfs/network-steps.pending is their note).
+#
+# Before them, on a printer that has no OpenCreator yet: the fetch of OpenCreator's files
+# and Kalico (firstboot/steps/fetch.sh; its note is /usr/data/ocfs/stack-fetch.pending).
 NETWORK=/usr/share/ocfs/firstboot/steps/network.sh
+FETCH=/usr/share/ocfs/firstboot/steps/fetch.sh
 case "$1" in
 start|"")
-	if [ -f /usr/data/ocfs/network-steps.pending ] && [ -f "$NETWORK" ]; then
+	if [ -f /usr/data/ocfs/stack-fetch.pending ] && [ -f "$FETCH" ]; then
+		echo "ocfs: this printer has no OpenCreator yet: the fetch is started in the background"
+		nice -n 19 /bin/sh "$FETCH" </dev/null >/dev/null 2>&1 &
+	elif [ -f /usr/data/ocfs/network-steps.pending ] && [ -f "$NETWORK" ]; then
 		echo "ocfs: the network steps of the first boot are not finished: started in the background"
 		nice -n 19 /bin/sh "$NETWORK" </dev/null >/dev/null 2>&1 &
 	fi

@@ -461,4 +461,35 @@ host load 9 to 14.
 | The network steps over the adapter | "the network is up", Moonraker installed (about six minutes), `Klipper is starting again` (restarted over its socket, plan Q53) and ready again, the web interface, Entware |
 | Homing | `G28`: `homed_axes` xyz |
 | The screen at idle | GrumpyScreen's home page with OpenCreator's welcome prompt, as on a printer installed by OpenCreator's own installer. (Its text says the settings were imported from FlashForge's calibration: on an erased printer there was none to import, and the defaults are in force. To do: say so to the user) |
-| The test print (`tests/CR3-print/print.gcode`, fast heating) | complete; 1500 s on the host, with a bed mesh probed first (an erased printer has no saved one) and Entware installing beside it. Then `ocfs network steps: done: Moonraker, the web interface, the timelapse and Entware are installed` |
+| The test print (`tests/CR3-print/print.gcode`, fast heating) | complete; in the printer's own time 568 s of printing, 620 s in all (a printer installed by OpenCreator's own installer on FlashForge's system: 564 s and 616 s for the same file); 1500 s on the loaded host, where the emulator ran at about four tenths of real time with Entware installing beside the print. Then `ocfs network steps: done: Moonraker, the web interface, the timelapse and Entware are installed` |
+
+### Fetch, don't ship: from an empty eMMC with erased chips, 2026-12-05 (evening)
+
+The package without OpenCreator's file tree and Kalico (plan Q55; sha256 `a3d43e658716...`,
+56.6 MB), on the same emulated Creator 5 Pro: an eMMC of zeros, the four chips erased, the
+emulated USB Ethernet adapter. No speed-ups for the boots.
+
+| Check | Seen |
+|---|---|
+| Nothing of the two repositories in the image | the image's file list has no git repository, no `printer*.cfg`, no `klippy` folder (the build stops if it had); `seed/stack/pins` names the two commits |
+| First start: chips, model | as before: four chips flashed from erased at the first try, the model chosen with two taps |
+| First boot stops for the fetch | `ocfs first boot: OpenCreator is fetched once the printer has a network (a USB Ethernet adapter, or a USB stick with the file ocfs-wifi.txt); then the printer restarts and installs it`, `ocfs first boot: waiting for the fetch: it goes on at the next start`, `ocfs: this printer has no OpenCreator yet: the fetch is started in the background` |
+| The fetch brings the network up by itself, sets the clock, fetches by commit id | `ocfs fetch: fetching opencreator-fs at 9e4954a3 from https://github.com/FlashForge-C5-Modding-Group/opencreator-fs.git`, `ocfs fetch: fetching kalico at f5241ebb from ...`, `ocfs fetch: done: ...; the printer restarts and installs them` (about two and a half minutes after the model was chosen) |
+| The screen while fetching | the "fetching" picture, the right way up |
+| The printer restarts by itself | `reboot: Restarting system`, the second start |
+| The install from the fetched commits | `ocfs first boot: installing OpenCreator from the fetched commits (a few minutes; no network needed)`, all steps, `ocfs install: done; ...`, `ocfs first boot: done` |
+| Klipper, the network steps | `Klipper connected to the four chips (its state: ready)`, Moonraker, the web interface, Entware, `ocfs network steps: done` |
+| An ordinary boot of the installed printer | start to Klipper ready: 110 s on the host at load 9 (the printer installed by OpenCreator's own installer: 128 s at load 13) |
+| Homing | `G28`: 21.9 s in the printer's time, 33.9 s on the host (load 8) |
+| The test print (fast heating), printer time and host time | complete: 566 s of printing, 619 s in all, in the printer's own time; 929 s on the host at load 8 to 9. The reference printer: 564 s, 616 s; 934 s on the host. The same |
+| A commit id that is not the repository's | refused (on the build machine: `fetch_pin` with a made-up id) |
+| The Wi-Fi file | on the build machine only: the network is written with mode 0600 as a derived key; the made-up password appears in no output, log or the written file; a short password and a missing name are refused |
+
+Found in this run and corrected in the sources: at the second start first boot moved OCFS's
+own `/usr/prog/etc`, `nginx` and `mjpg-streamer` aside as if they were FlashForge's.
+
+Also seen in this run, and not OCFS's: an earlier attempt at the same print ended after 411
+printer seconds with `MCU 'mcu' shutdown: Stepper too far in past` while the host's load
+rose from 6 to 12 (the emulator's timing under load); and after that abort OpenCreator
+cancelled two new prints at their start ("no filament detected in selected T0") until the
+printer was switched off and on.

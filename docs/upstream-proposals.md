@@ -72,8 +72,20 @@ printer.
     its own modules and chip firmware has no use for them. Proposal: publish them as
     release assets (the updater fetches the ones a printer needs, checked against the
     `SHA256SUMS` that stay in the tree) and drop `__pycache__` from the repository. OCFS
-    meanwhile seeds the tree at the group's commit without those files' objects
-    (a partial clone; plan Q54).
+    does not carry the tree (plan Q55).
+
+15. **Wi-Fi on a printer with no saved network.** The launcher (`firmware/firmwareExe`)
+    starts `wpa_supplicant` only when `/usr/prog/wifi/wpa_supplicant.conf` already holds a
+    network. Every printer that ran FlashForge's firmware has one; an erased printer, or one
+    whose usershare was replaced, has none, and the screen's Wi-Fi page then has no service
+    to talk to (read from the script; not yet tried). Proposal: start it whenever `wlan0`
+    exists, creating a configuration with only the control-interface lines when there is
+    none.
+16. **The welcome prompt on a printer with no FlashForge calibration.** The first-setup
+    prompt says that input shaper, PID, tool offsets, Z offsets and dock positions were
+    imported from FlashForge's calibration. On an erased printer nothing was imported and
+    the defaults are in force (seen in the emulator). Proposal: say what was really found,
+    and lead such a printer to the calibrations before its first print.
 
 ## For scribbler and nocry (plan Q15, Q16)
 

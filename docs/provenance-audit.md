@@ -42,8 +42,7 @@ boards; the GD32's is the chip maker's ROM), Moonraker, Fluidd, Mainsail and Ent
 | `.../modules/soc_mcu.ko` | a module of the name OpenCreator loads | clean room CR6 | GPL-2.0 (a kernel module), written for OCFS |
 | `.../usershare/PROGRAM/control/0.0.1/IAPCommand`, `ISPCommand` | the chip flashers | clean room CR4, CR5 | MIT (OCFS) |
 | `.../seed/mcu/*.hex`, `VERSION`, `SHA256SUMS` | Kalico for the four chips | built here from `kalico-c5-mcu` (commit `d949eb53`) with Arm's GNU toolchain 13.2.Rel1 (prebuilt; its newlib and libgcc are linked in) | GPL-3.0-only (Kalico); newlib BSD-style, libgcc GPL-3.0 with the run-time exception |
-| `.../seed/stack/kalico.git` | Klippy, the host side: a git repository of one commit | the modding group's Kalico fork at the pinned commit (`kalico-c5`), as it is | GPL-3.0-only |
-| `.../seed/stack/opencreator-fs.git` | OpenCreator's own file tree: a git repository of one commit | `opencreator-fs` at the pinned commit, as it is (section 4) | MIT (its `LICENSE`); section 4 for what is inside |
+| `.../seed/stack/pins` | the names, addresses and commit ids of the two repositories first boot fetches (OpenCreator's file tree, its Kalico) | written by `build.sh` from `sources.lock` | MIT (OCFS). **The repositories themselves are not in the package** (plan Q55; section 6) |
 | `.../seed/stack/python-hf-c5-release.zip`, `python-hf-chelper-tree` | Python 3.13 with its libraries, and Kalico's C helper | built here by the modding group's `build-python-13` at the pinned commit, from the sources its `sources.txt` pins (Python, zlib, libffi, OpenSSL, SQLite, bzip2, xz, libsodium, libjpeg, greenlet, cffi, numpy, ...) | PSF-2.0 and each library's own. **(d), checked:** the archive inside the zip carries `libgcc_s.so.1`, `libstdc++.so.6` and `libatomic.so.1` from Ingenic's toolchain (and the compiler-side `libc.so`, `libm.so`, ... link files of its small C build environment): OPEN (b) applies to them too |
 | `.../seed/stack/grumpyscreen/`, `ustreamer/` | the screen program and the camera streamer | built here from the modding group's forks at the pinned commits (GrumpyScreen with its LVGL and other submodules; ustreamer with libevent 2.1.12 and libjpeg 9f, fetched and checked by its own script) | GPL-3.0-only (both); LVGL MIT; libevent BSD; libjpeg IJG |
 | `.../seed/installer/` | OpenCreator's installer steps (shell scripts), its logo picture, two wheels | `touchscreen-installer`'s `payload-template` at the pinned commit, *without* its camera firmware and updater, its chip firmware, FlashForge's boot picture and the tunnel mode (`build.sh` removes them: they are FlashForge's or not used); the wheels (Pillow, streaming-form-data) built here from PyPI sources | LGPL-3.0-only (the installer, `LICENSE.md` shipped beside it); HPND (Pillow), MIT (streaming-form-data) |
@@ -151,6 +150,21 @@ fetches Entware. No package is published before that.
 
 ## 6. Fetched by the printer, not shipped
 
+**Since 2026-12-05 also OpenCreator's file tree (`opencreator-fs`) and its Kalico fork**: at
+the first boot of a printer that has neither, from the modding group's repositories, at the
+commit ids the package names (`seed/stack/pins`), checked on arrival
+(docs/first-network.md). `rootfs/post-build.sh` stops the build if a git repository, a
+`printer*.cfg`, a `klippy` folder or a `creator5_*.py` is anywhere in the image. What the
+package still holds that is *compiled from* the Kalico fork: `c_helper.so` inside python-hf
+(from `klippy/chelper`) and the four chips' firmware (from `src/`). **Both compared
+(dirty room, 2026-12-05), nothing found:** in `klippy/chelper` the fork changes one new
+file and fifteen lines of another against upstream Kalico, and neither shares a line with
+FlashForge's published chelper sources or its compiled helper's strings; in `src/` every
+file and every hunk the fork adds was compared (by line, by matching run and by runs of
+ten tokens) with all of FlashForge's published files, its published Klipper `src/`
+included, and by strings with its chip firmware images. What remains uncomparable:
+FlashForge's unpublished chip-firmware source.
+
 Moonraker (git, `master`), Fluidd and Mainsail (their newest releases), the timelapse plug-in,
 and Entware (its installer and about 48 packages, among them the compiler OpenCreator's
 updater uses) are fetched by OpenCreator's own install steps once the printer has a network,
@@ -202,7 +216,7 @@ installer's scripts as source) and many permissive ones. For a public binary rel
 | d | (closed into b) python-hf's archive carries three of the toolchain's run-time libraries | as (b) |
 | e | Seven Ingenic files in the SPL without a licence header | accept the tree's licence as covering them, and say so; or ask Ingenic |
 | f | Ingenic's SDK tarball: no overall licence checked, fetched with a published login, not mirrored | mirror the GPL parts used with the release (j) |
-| g | 12 prebuilt kernel modules and 4 chip firmware files of the modding group inside the seed's `opencreator-fs.git` (GPL binaries not built here; unused on OCFS) | **In work (plan Q54):** from the next build the seed is the group's commit without those files' objects and first boot leaves them out of the work tree. Built; tried on the build machine; the install and the updater still to be seen in the emulator. Until that build has run, the statement above stands |
+| g | 12 prebuilt kernel modules and 4 chip firmware files of the modding group inside `opencreator-fs` (GPL binaries not built here; unused on OCFS) | **Closed for the package:** it no longer carries the repository (plan Q55). The printer fetches the tree as upstream publishes it; upstream proposal 13 |
 | h | **Comparison done; result withheld until upstream has been told** | decided: the package no longer carries the repository (plan Q55) |
 | i | **Comparison done; result withheld until upstream has been told** (the chip-side C could not be compared: no published source to compare with) | as (h) |
 | j | How the GPL sources are offered with a release | **Decided:** a written offer, three years, with `sources.lock` and `build.sh` (docs/release.md has the text; it is in the image's licence folder). The maintainer keeps the source copies for each release |

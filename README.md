@@ -41,12 +41,15 @@ What has been seen working, and where (details and the checks' own words in
     it has no source.
 - **Nothing of FlashForge's in the image.** The goal: the eMMC image (the `.ingenic` package
   and everything first boot makes from it) contains no FlashForge binaries, scripts or data.
-  **Not yet reached:** an audit on 2026-12-05 compared the installed third-party stack,
-  which the package has carried as its seed, with the original firmware
+  An audit on 2026-12-05 compared the installed third-party stack, which the package had
+  carried as its seed, with the original firmware
   ([docs/provenance-audit.md](docs/provenance-audit.md), section 5; the result is withheld
-  until upstream has been told). No FlashForge binary is in the package. From the next
-  build the package no longer carries that stack: the printer fetches it from its upstream
-  at first boot, as it fetches Entware. No package is published before that.
+  until upstream has been told). Since then the package does not carry that stack: a
+  printer without OpenCreator fetches OpenCreator's files and Kalico from their own
+  repositories at first boot, as it fetches Entware, and needs the internet once for it
+  ([docs/first-network.md](docs/first-network.md)). No FlashForge binary is in the package.
+  Still open before a release: the audit's other points (the C library and compiler
+  run-time copied from Ingenic's toolchain, above all).
 
   What this does **not** cover is inside the printer's four controller chips, not on the
   eMMC. Three of them (the tool head's, the heater's and the probe's boards) start through

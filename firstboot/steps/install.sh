@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: MIT
 # OCFS first boot, the stack: OpenCreator on a printer whose user data has none (a printer
 # that ran FlashForge's firmware until now, or an erased one). Run by firstboot.sh's step
-# `stack`, early in the boot, with no network: everything here comes from the seed in the
-# root file system (/usr/share/ocfs/seed, built by build.sh from pinned sources).
+# `stack`, early in the boot, with no network: OpenCreator's file tree and its Kalico come
+# from the two repositories fetch.sh put on userdata (/usr/data/ocfs/fetch: the pinned
+# commits, fetched from their upstream; the package does not carry them, docs/plan.md Q55),
+# everything else from the seed in the root file system (/usr/share/ocfs/seed, built by
+# build.sh from pinned sources).
 #
 # OpenCreator's own installer steps do the work wherever they can (the seed's installer/,
-# the pinned touchscreen-installer as it is), pointed at the seed instead of GitHub:
+# the pinned touchscreen-installer as it is), pointed at those instead of GitHub:
 #
 #   python      install-python.sh      python-hf from the seed's release zip
-#   loopscript  install-loopscript.sh  OpenCreator's files, cloned from the seed
-#   kalico      install-stack.sh       Kalico cloned from the seed, its Python environment,
+#   loopscript  install-loopscript.sh  OpenCreator's files, cloned from the fetched commit
+#   kalico      install-stack.sh       Kalico cloned from the fetched commit, its environment,
 #                                      the printer's configuration; c_helper.so is the one
 #                                      built with python-hf (prebuilt-gcc), not compiled here
 #   screen      GrumpyScreen, built by OCFS
@@ -29,6 +32,7 @@ SHARE=${OCFS_SHARE:-/usr/share/ocfs}
 SEED=$SHARE/seed
 STACK=$SEED/stack
 I=$SEED/installer
+REPOS=${OCFS_FETCHED:-/usr/data/ocfs/fetch}
 DATA=/usr/data
 OC=$DATA/opencreator
 LOG=$DATA/ocfs/install.log
@@ -57,6 +61,8 @@ put() {  # SRC DEST MODE: through a temporary file
 
 mkdir -p "$DATA/ocfs/tmp" "$DATA/ocfs/backup" "$OC/home"
 [ -d "$STACK" ] && [ -d "$I" ] || { say "FAILED: this root file system has no stack seed ($STACK)"; exit 1; }
+[ -d "$REPOS/opencreator-fs.git" ] && [ -d "$REPOS/kalico.git" ] ||
+    { say "FAILED: OpenCreator's files and Kalico are not fetched yet ($REPOS)"; exit 1; }
 
 # what OpenCreator's steps read
 export OC_PAYLOAD=$I OC_BACKUP=$DATA/ocfs/backup OC_MODE=soc OC_TOUCHSCREEN=yes OC_WEB_UI=fluidd
@@ -68,9 +74,7 @@ unset OC_DEMO_ROOT
 oc_step python env OC_PYTHON_HF_URL="file://$STACK/python-hf-c5-release.zip" /bin/sh "$I/soc/install-python.sh"
 
 # ---- OpenCreator's files (LoopScript, its checkout for the updater)
-# (git through shims-install/git: the seed's opencreator-fs.git has no objects for the
-# group's prebuilt files, and a clone from it leaves them out of the work tree)
-if oc_step loopscript env PATH="$STEPS/shims-install:$PATH" OC_FS_REPO="file://$STACK/opencreator-fs.git" /bin/sh "$I/common/install-loopscript.sh"; then
+if oc_step loopscript env OC_FS_REPO="file://$REPOS/opencreator-fs.git" /bin/sh "$I/common/install-loopscript.sh"; then
     # the checkout is the one OpenCreator's updater and Moonraker pull from GitHub later
     git -C "$OC/opencreator-fs" remote set-url origin "$FS_URL" || failed="$failed loopscript-origin"
 fi
@@ -79,15 +83,15 @@ fi
 # c_helper.so is not compiled here (the compiler comes with Entware, later): the one built
 # with python-hf is handed out by prebuilt-gcc, when it was built from the same sources: the
 # seed says which klippy/chelper folder (git's name for its content) python-hf's was built
-# from, and the seed's Kalico must have that very folder.
+# from, and the fetched Kalico must have that very folder.
 PYHF=$DATA/python-hf
-want=$(git --git-dir="$STACK/kalico.git" rev-parse HEAD:klippy/chelper 2>/dev/null)
+want=$(git --git-dir="$REPOS/kalico.git" rev-parse HEAD:klippy/chelper 2>/dev/null)
 have=$(cat "$STACK/python-hf-chelper-tree" 2>/dev/null)
 [ -f "$PYHF/chelper/c_helper.so" ] || have=
 fresh_cfg=; [ -e "$OC/klipper/config/printer.cfg" ] || fresh_cfg=1
 if [ -n "$want" ] && [ "$want" = "$have" ]; then
-    if oc_step kalico env PATH="$STEPS/shims-install:$PATH" OC_KALICO_REPO="file://$STACK/kalico.git" OC_KALICO_BRANCH=something \
-        OC_FS_REPO="file://$STACK/opencreator-fs.git" \
+    if oc_step kalico env OC_KALICO_REPO="file://$REPOS/kalico.git" OC_KALICO_BRANCH=something \
+        OC_FS_REPO="file://$REPOS/opencreator-fs.git" \
         ENTWARE_GCC="$STEPS/prebuilt-gcc" OCFS_PREBUILT_CHELPER="$PYHF/chelper/c_helper.so" \
         /bin/sh "$I/soc/install-stack.sh"; then
         git -C "$OC/klipper/klipper" remote set-url origin "$KALICO_URL" || failed="$failed kalico-origin"
@@ -103,7 +107,7 @@ if [ -n "$want" ] && [ "$want" = "$have" ]; then
         fi
     fi
 else
-    say "FAILED: python-hf's c_helper.so is built from klippy/chelper '${have:-none}', the seed's Kalico has '${want:-none}'"
+    say "FAILED: python-hf's c_helper.so is built from klippy/chelper '${have:-none}', the fetched Kalico has '${want:-none}'"
     failed="$failed kalico"
 fi
 
@@ -143,6 +147,8 @@ if [ -n "$failed" ]; then
     exit 1
 fi
 : > "$DATA/ocfs/network-steps.pending"
+# the fetched repositories have done their work: the checkouts now point at their upstream
+[ -n "${OCFS_FETCHED:-}" ] || rm -rf "$REPOS"
 sync
 say "done; Moonraker, the web interface and Entware follow once the printer has a network"
 exit 0
