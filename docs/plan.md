@@ -3,8 +3,9 @@
 ## Status
 
 > **Not yet tested on a physical printer.** Everything described as seen was seen in the
-> [scribbler](https://github.com/destinal/scribbler) emulator. The emulator does not run the
-> boot ROM, the SPL or U-Boot, and the package has never been written by Ingenic's USB cloner.
+> [scribbler](https://github.com/destinal/scribbler) emulator. The package's SPL has run there
+> on models of the SoC's memory controller, fuses and clocks, not on the silicon; the boot ROM
+> has not run, and the package has never been written by Ingenic's USB cloner.
 > Do not flash this onto a printer you cannot recover.
 
 The goal is a package that works on a physical Creator 5 and Creator 5 Pro. Phases 0 to 6 are

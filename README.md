@@ -5,8 +5,9 @@ running [OpenCreator](https://github.com/FlashForge-C5-Modding-Group) entirely f
 code. It has the same partitions, mounts, paths and services, and the same behaviour.
 
 > **Not yet tested on a physical printer.** Everything described as seen was seen in the
-> [scribbler](https://github.com/destinal/scribbler) emulator. The emulator does not run the
-> boot ROM, the SPL or U-Boot, and the package has never been written by Ingenic's USB cloner.
+> [scribbler](https://github.com/destinal/scribbler) emulator. The package's SPL has run there
+> on models of the SoC's memory controller, fuses and clocks, not on the silicon; the boot ROM
+> has not run, and the package has never been written by Ingenic's USB cloner.
 > Do not flash this onto a printer you cannot recover.
 
 **Status: it builds, and it runs in an emulator.** The goal is a package that works on a
@@ -22,7 +23,8 @@ What has been seen working, and where (details and the checks' own words in
 | The package written onto an empty (all-zero) eMMC image (by this repository's `pack.py apply`, not by the cloner): first boot formats and fills the two data partitions, flashes the four chips from FlashForge's firmware to the Kalico built here, asks the model on the touchscreen, installs OpenCreator with no network | the scribbler emulator's Creator 5, the four chips emulated |
 | Klipper ready with all four chips, homing, a small test print; Moonraker, the web interface and Entware fetched once the printer has a network | the same emulator (the print on the Pro, on an image whose data partition was empty) |
 | An update onto a printer that keeps its user data; a chip whose flash broke off flashed again at the next power-on | the same emulator |
-| The SPL starting the board, DDR, clocks, the panel, real touch, real Wi-Fi, the real chips' boot stages | **nowhere yet**: an emulator starts the kernel itself and models the chips. These wait for a real printer ([docs/test-plan.md](docs/test-plan.md), "The real-hardware last mile"; open questions in [docs/plan.md](docs/plan.md)) |
+| The SPL's code: the memory layout (512 MiB), clocks, the eMMC read, the slot the `ota` partition names, no fall-back | the scribbler emulator running the SPL on models of the SoC's memory controller, fuses and clocks (its "x2600spl" mode), compared with the printer's own SPL there |
+| The SPL on the silicon (DDR training, real clocks and eMMC timing), the panel, real touch, real Wi-Fi, the real chips' boot stages | **nowhere yet**: an emulator models these. These wait for a real printer ([docs/test-plan.md](docs/test-plan.md), "The real-hardware last mile"; open questions in [docs/plan.md](docs/plan.md)) |
 
 ## Goals
 
@@ -33,9 +35,14 @@ What has been seen working, and where (details and the checks' own words in
   - **Entware.** OCFS uses it exactly as OpenCreator does: the same packages, fetched from
     Entware by the printer and set up the same way. It is not in the package and not
     rebuilt here. Moonraker, Fluidd and Mainsail are likewise fetched by the printer.
-  - **The C library and the compiler's run-time libraries** (glibc, libgcc, libstdc++ and
-    the like) are the binaries of Ingenic's toolchain release, with which everything else
-    is compiled. (The chips' firmware likewise links the C library of Arm's toolchain.)
+  - **The compilers that build the SPL and the kernel** are Ingenic's prebuilt GCC 12.1:
+    a tool, not shipped, and none of its libraries is linked in. Everything in the root file
+    system, its C library and the compiler's run-time libraries included, is built with
+    OCFS's own GCC 14.3.0 and glibc 2.42, built from source (`OCFS_TC=own`; `toolchain/`),
+    and the chips' firmware with an Arm compiler and newlib built from Arm's published
+    source (`toolchain/arm/`). With `OCFS_TC=ingenic` (still the build script's default) the
+    root file system takes glibc and the run-time libraries from Ingenic's prebuilt
+    toolchain instead, and the chips Arm's prebuilt one.
   - **The Wi-Fi chip's firmware** is part of the driver's source as a table of bytes, as in
     every distribution of Realtek's driver; the driver is built here, the firmware inside
     it has no source.
@@ -53,8 +60,8 @@ What has been seen working, and where (details and the checks' own words in
   printer without OpenCreator fetches OpenCreator's files and Kalico from their own
   repositories at first boot, as it fetches Entware, and needs the internet once for it
   ([docs/first-network.md](docs/first-network.md)). No FlashForge binary is in the package.
-  Still open before a release: the audit's other points (the C library and compiler
-  run-time copied from Ingenic's toolchain, above all).
+  Still open before a release: the audit's other points (docs/provenance-audit.md,
+  section 8).
 
   What this does **not** cover is inside the printer's four controller chips, not on the
   eMMC. Three of them (the tool head's, the heater's and the probe's boards) start through
@@ -99,3 +106,11 @@ The code written for this project is under the MIT License (see `LICENSE`). Comp
 built from other projects keep their own licenses. These are listed in `sources.lock`;
 where each file of the package comes from, and what is still open before a public binary
 release, is in [docs/provenance-audit.md](docs/provenance-audit.md).
+
+**Source code of the GPL and LGPL parts.** Every release carries a written offer, valid
+three years from the release, made by the OpenCreator from Scratch project: the complete
+corresponding source of every GPL or LGPL program in the package, on request through this
+repository's [issue tracker](https://github.com/destinal/OpenCreator-from-Scratch/issues).
+The offer's text is in the image (`/usr/share/licenses/SOURCE-OFFER.txt`) and in
+[docs/release.md](docs/release.md); the same sources are pinned in `sources.lock` and
+fetched by `./build.sh fetch`.

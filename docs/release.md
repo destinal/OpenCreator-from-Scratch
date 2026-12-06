@@ -9,9 +9,10 @@ The release notes begin with this, word for word, and so does any text file besi
 package:
 
 > **Not yet tested on a physical printer.** Everything described as seen was seen in the
-> [scribbler](https://github.com/destinal/scribbler) emulator. The emulator does not run the
-> boot ROM, the SPL or U-Boot, and the package has never been written by Ingenic's USB cloner.
-> Do not flash this onto a printer you cannot recover.
+> [scribbler](https://github.com/destinal/scribbler) emulator. The package's SPL has run there
+> on models of the SoC's memory controller, fuses and clocks, not on the silicon; the boot ROM
+> has not run, and the package has never been written by Ingenic's USB cloner. Do not flash
+> this onto a printer you cannot recover.
 
 It goes when a release has run on a printer, and then says on which model and what was seen.
 The package itself has no information file: it is a zip of the cloner's own tree, and a file
@@ -30,12 +31,23 @@ the cloner does not expect is not added to it until the cloner has been seen to 
 | **Licence texts** | collected by `build.sh` (Buildroot's legal-info and the other parts' texts) into the image's `/usr/share/licenses`, with the written offer |
 | **Open provenance points** | ten, listed in docs/provenance-audit.md section 8; (a), (b), (g) and (j) should be settled or stated in the notes before a release; none is a FlashForge file in the package |
 | **Known faults stated** | the model question (plan Q52) and whatever else is open on the day, in the notes |
-| **Size** | full package 84.6 MB (root file system 79.0 MB zstd squashfs, kernel 5.6 MB, boot image 0.2 MB); it unpacks to an image scribbler makes sparse. GitHub's limit for a release file is 2 GB |
+| **Size** | full package 58.2 MB (root file system 52.7 MB zstd squashfs, kernel 5.6 MB, boot image 41 KiB: partition table and the SPL); sizes of b14 (2026-12-05), to be measured again for the release; it unpacks to an image scribbler makes sparse. GitHub's limit for a release file is 2 GB |
 | **Tested before tagging** | the emulator run from an empty eMMC to a finished print with exactly the package to be released (not an earlier build), on both models, and the line "seen with package sha256 ..." in the notes |
 
 ## What the release notes must tell the user
 
 - The notice above.
+- **What the full package erases.** It erases the whole boot area (the first MiB: partition
+  table, the printer's SPL and FlashForge's U-Boot), both system slots and `ota`, and writes
+  OCFS's partition table, SPL and system. Nothing of FlashForge's boot code is left on the
+  printer. The `-keep-spl` package leaves the boot area exactly as it was and writes the slots
+  only. `usershare` and `userdata` are kept by both (first boot checks them).
+- **There is no automatic fall-back.** The SPL starts the slot the `ota` partition names, and
+  only that one: no watchdog, no second try. If the kernel in that slot does not start, the
+  printer does not boot until the slot is written again or `ota` names the other slot, and on a
+  printer that does not start both need the boot ROM's USB mode and the cloner. The printer's
+  own SPL appears to behave the same (inferred from its contents, not seen on a printer).
+  Keep the means to put the printer into USB boot mode at hand before flashing.
 - **The printer needs the internet once**, before OpenCreator is installed, and how
   (docs/first-network.md): a USB Ethernet adapter, or `ocfs-wifi.txt` on a USB stick; wipe
   the stick afterwards.
@@ -51,13 +63,21 @@ the cloner does not expect is not added to it until the cloner has been seen to 
   were imported from FlashForge's calibration; on an erased printer there was nothing to
   import and defaults are in force. Calibrate (tool offsets, Z offsets, dock positions,
   input shaper, PID) before printing.
+- **How it was built**: the root file system, its C library and compiler run-time with
+  OCFS's own toolchain built from source (`OCFS_TC=own`), the chips' firmware with an Arm
+  compiler built from Arm's source; the SPL and the kernel with Ingenic's prebuilt GCC 12.1
+  (nothing of its libraries linked in). The SPL sets the eMMC's pads to 1.8 V as the
+  printer's own does; development packages before 2026-12-05 set 3.3 V there (none was
+  published or used on a printer).
 - **Wi-Fi after the install**: OpenCreator starts its Wi-Fi service only when a network is
   already saved; a printer that got its first network over a cable may show no networks on
   the screen's Wi-Fi page (upstream proposal 15). The stick file saves one.
 
 ## The written offer of source
 
-Decided (2026-12-05): a release carries a written offer, valid three years, beside
+Decided (2026-12-05): a release carries a written offer, valid three years, made in the
+project's name with the repository's issue tracker as the contact (no person's name or
+address), beside
 `sources.lock` and `build.sh` (which say exactly what was built and how). The text, which goes
 into the release notes and into the image at `/usr/share/licenses/SOURCE-OFFER.txt`:
 
@@ -65,13 +85,14 @@ into the release notes and into the image at `/usr/share/licenses/SOURCE-OFFER.t
 > GNU Lesser General Public License and other free software licences; the licence texts are
 > in /usr/share/licenses of the image and in the legal-info archive of this release.
 >
-> For at least three years from the date of this release, the OCFS project will give anyone
-> who asks the complete corresponding source code of every such program in this package, as
-> used to build it: the source archives and repositories named in sources.lock at this
-> release's tag (with their checksums), the patches and configuration in the OCFS repository
-> at that tag, and the build script build.sh, on a common medium or by download, for no more
-> than the cost of making the copy. Ask by opening an issue at
-> https://github.com/destinal/OpenCreator-from-Scratch or through the contact named there.
+> For three years from the date of this release, the OpenCreator from Scratch project will
+> give anyone who asks the complete corresponding source code of every program in this
+> package that is under the GNU General Public License or the GNU Lesser General Public
+> License, as used to build it: the source archives and repositories named in sources.lock
+> at this release's tag (with their checksums), the patches and configuration in the
+> project's repository at that tag, and the build script build.sh, on a common medium or by
+> download, for no more than the cost of making the copy. Ask by opening an issue at
+> https://github.com/destinal/OpenCreator-from-Scratch/issues
 >
 > The same sources can be fetched by anyone with `./build.sh fetch`, which checks each
 > against sources.lock.

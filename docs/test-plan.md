@@ -96,15 +96,20 @@ tested on a system that first boot set up.
 
 ## 4. The real-hardware last mile
 
-An emulator does not run the SPL, set up DDR or drive real pins. These are checked on a
+An emulator does not set up real DDR or drive real pins. (scribbler's x2600spl mode runs the
+SPL's code on models of the memory controller, fuses and clocks: the memory layout, clocks,
+eMMC commands, slot choice and the absence of a fall-back were compared there with the
+printer's own SPL on 2026-12-05; what a model cannot show stays in the table.) These are
+checked on a
 Creator 5 (Pro) flashed with Ingenic's cloner (phase 7), with USB-boot recovery at hand (plan
 Q13):
 
 | Check | Why only on hardware |
 |---|---|
 | The cloner writes the package (our burner, plan Q4) | the emulator has no USB boot ROM |
-| The SPL starts, sets up DDR (plan Q10's parameters), reads the `ota` flag and starts the kernel with the right command line and memory layout | scribbler starts Linux in place of the SPL |
-| Clocks and PLLs lock: the CPU at 800 MHz, the LVDS PHY and the panel's pixel clock | not modelled |
+| The SPL starts on the silicon and DDR trains with plan Q10's parameters (the code's choices - memory layout, `ota` flag, command line, eMMC commands - were seen in x2600spl) | the memory controller, fuses and PLLs are models there: a model accepts what a real DDR part might not |
+| The eMMC at the SPL's settings: pads at 1.8 V, 25 MHz, 4 bits, the card's address 1, CMD1's 2.7-3.6 V window | the emulated eMMC answers whatever the timing and voltage |
+| Clocks and PLLs lock: the CPU at 800 MHz, the LVDS PHY and the panel's pixel clock | the PLL model locks at once |
 | The display on glass: picture, orientation, no flicker, backlight | the emulator shows the frame buffer, not the panel |
 | Touch: the GT9xx answers at its address, the axes are right | the emulator's touch model and its I2C gap |
 | Wi-Fi: the module's supply pin (PB07) powers it, it joins a network | the emulated module is there whatever the pin does |
@@ -119,8 +124,9 @@ Q13):
 ### What the emulator does not prove
 
 > **Not yet tested on a physical printer.** Everything described as seen was seen in the
-> [scribbler](https://github.com/destinal/scribbler) emulator. The emulator does not run the
-> boot ROM, the SPL or U-Boot, and the package has never been written by Ingenic's USB cloner.
+> [scribbler](https://github.com/destinal/scribbler) emulator. The package's SPL has run there
+> on models of the SoC's memory controller, fuses and clocks, not on the silicon; the boot ROM
+> has not run, and the package has never been written by Ingenic's USB cloner.
 > Do not flash this onto a printer you cannot recover.
 
 The table above is the list of checks. This is the same ground as a list of what has run
@@ -507,3 +513,36 @@ emulator's Wi-Fi with its two test networks.
 | After the install | OpenCreator joins the saved network by itself; `ocfs network steps: the network is up` |
 | A stick naming the network with a password | Failed in package d8792c16 (`the password in ocfs-wifi.txt is not usable`: the image's `wpa_passphrase` reads a passphrase only from a terminal). Corrected: the step writes the network's entry itself. Seen with the next package (604a2854; the chips already flashed): saved, `the network is up`, both commits fetched, restart, the second start |
 | The password on the console | not there (searched) |
+| The network steps over Wi-Fi | dryer, Moonraker, the web interfaces: done. Entware: begun and going on (its packages arriving and unpacking, read from the stopped printer's storage) when the run was ended after 15 minutes in it at a host load of 10 to 26; not seen to its end over Wi-Fi (over the emulated Ethernet adapter: seen) |
+
+### Built from source throughout: from an empty eMMC with erased chips (2026-12-06, b14)
+
+The first package whose root file system, C library and compiler run-time are built with
+OCFS's own toolchain (`OCFS_TC=own`), whose chips' firmware is built with an Arm compiler
+built from Arm's source, and whose SPL reads the eMMC with U-Boot's GPL code and the clean
+room's slot choice (sha256 `c6909ed978d4...`, 58.2 MB). Each model was made by scribbler's
+`create` from the package (an eMMC of zeros with the package written on it, the four chips
+erased) and taken through its first start by scribbler's shipped recipe, on the emulated
+USB Ethernet adapter, with fast heating (the recipe's setting); no heat soak; the print
+probes its own mesh. Host times at the load named (other jobs shared the machine).
+
+| Check | Creator 5 Pro | Creator 5 |
+|---|---|---|
+| The chips flashed from erased with the own-toolchain builds | all four at the first try; `all chips are on OCFS's Kalico d949eb53` 4 min 51 s after switch-on | all four at the first try, before the model question (5 min 40 s after switch-on) |
+| The model question | answered with two touches: `model Creator5Pro chosen on the touchscreen` | answered with two touches: `model Creator5 chosen on the touchscreen` |
+| Fetch, restart, install | both commits fetched, the printer restarted by itself (7 min), `ocfs first boot: done` at 14 min 25 s | both fetched, the restart (7 min 37 s), `ocfs first boot: done` at 13 min 37 s |
+| The network steps | done after 42 min 43 s (load 7 to 28); the web interfaces' step failed once and passed at its second try | done after 29 min 8 s (load 4 to 18), each step at its first try |
+| Klipper ready | at 58 min; klippy names each chip's build `Kalico d949eb53 / gcc: (OCFS from Arm GNU Toolchain 13.2.Rel1 sources) 13.2.1` | at 42 min 49 s; the same names; the recipe's second start, on simulated chips: ready in 1 min 37 s |
+| The eMMC pads | the kernel: `Set SD voltage: 1.8V (reg: 0x40000000 -> 0xc0000000)`, as on the printer's own system | the same, the emulator now handing over the SPL's state (`0x80000000` before the kernel's two writes) |
+| A later start, chips emulated | start to Klipper ready 113 s (load 7.5) | about 95 s after the start command returned (load 8.8) |
+| Homing | `G28`: `homed_axes` xyz; 24.6 s in the printer's time, 33.4 s on the host (load 6.5) | `homed_axes` xyz; 26.2 s in the printer's time, 32.2 s on the host (load 8.9) |
+| The test print (fast heating), printer time and host time | complete: 567.9 s of printing, 621.1 s in all, in the printer's own time; 891 s on the host at load 6 to 8. b11's run: 566 s, 619 s, 929 s | complete: 567.1 s of printing, 617.9 s in all, in the printer's time; 910 s on the host at load 5 to 27 |
+
+Seen in these runs and not OCFS's: before Moonraker is installed, OpenCreator's AFC
+`PREP` stops Klipper with `'AFCExtruderStats' object has no attribute 'last_blade_changed'`
+(the same in runs of OpenCreator on FlashForge's system; Klipper is restarted once Moonraker
+is there); at a Klipper start with emulated chips, `Timeout on connect` to one to three of the Nations
+boards and a retry, then ready;
+the mainboard's debug line `Timer too close count=1` once or twice during the mesh, without a stop;
+once, during the fetch over the emulated USB adapter, a kernel warning from the USB host
+driver's scheduler (`dwc2_hcd_qh_add`), after which the fetch went on.

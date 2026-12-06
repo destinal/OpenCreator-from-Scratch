@@ -38,7 +38,7 @@ them where OpenCreator does not use them).
 | `ota` flag | `ota:kernel` / `ota:kernel2` | a | `ota.bin` in the package |
 | Kernel (both slots) | FlashForge build of Linux 5.10.186+ (Ingenic MIPS Linux Tools GCC 12.1, Release 6.0.1), uImage at 0x80F00000, gzip-compressed, no `/proc/config.gz`; packages 2.0.1, 2.0.6, 2.0.7, 2.0.8 known | a | Ingenic X2600 SDK v5.0 `kernel/kernel-5.10` (GPL-2.0) with c5-kernel-test's configuration fragments (matched to FlashForge's 2.0.7 by symbol table) and patches 0001-0005 (GPL-2.0, kept under `boot/kernel/patches/` with their licence); `ieee754=relaxed` built in (no legacy-NaN `devmem` patching); `/proc/config.gz` on |
 | Device tree (built into the kernel) | FlashForge's board description | c | CR7 (owner's choice among c5-kernel-test's decompiled DTS, opencreator-os's rewritten DTS, or our own from facts) |
-| Kernel command line | from the SPL: console ttyS0 115200, loglevel 8, memory layout (236 MiB + 256 MiB, 16 MiB rmem, 4 MiB RISC-V RTOS), `init=/linuxrc`, squashfs root | a | our SPL build; `ieee754=relaxed` added by the kernel's built-in extension |
+| Kernel command line | from the SPL: console ttyS0 115200, loglevel 8, memory layout (236 MiB + 256 MiB, 16 MiB rmem, 4 MiB RISC-V RTOS; the printer has 512 MiB of RAM, 256 MiB of it above the 256 MiB mark: a real Creator 5's `/proc/meminfo`, 2026-12-05), `init=/linuxrc`, squashfs root | a | our SPL build; `ieee754=relaxed` added by the kernel's built-in extension |
 | Second slot | the previous FlashForge firmware (here: kernel 2.0.6 + its rootfs) | - | OCFS writes the same system to both slots |
 
 Kernel source availability: **public.** Ingenic publishes the X2600 Linux SDKs on its public
