@@ -154,3 +154,71 @@ accident.
   without tracking ids) gives no press under A1, so nobody can answer and the question runs
   until it is killed. Now: as A1 says. For main: please confirm that the GT9xx driver as
   OpenCreator loads it and scribbler's emulated panel both send one of the two.
+
+## CR9 (open, 2026-12-05, from the clean room's work on the four SPL files)
+
+Each is implemented as stated under "Now" (the most literal reading), marked in the code with
+"QUESTIONS CR9-n"; none blocks a host test.
+
+**CR9-0 (all four): the headers the specification says "may be read".** The clean room did not
+fetch them; it wrote stand-ins from the specification's words (`CR9-spl/host-tests/stubs/`),
+with invented values where none is given. For main: please pass, as facts, (a) the prototype
+in `common/spl/spl_gpt_partition.h` and the record type and the end of the generated
+`partition_tab` (a count, an end record, or neither?); (b) whether `asm/arch/cpm.h` defines
+`cpm_inl`/`cpm_outl` itself or another header must be included, and whether `get_ddr_size` is
+declared in a header the SPL file should include; (c) whether the generated
+`generated/pll_reg_values.h` values are field values (to be shifted into place) or whole,
+already positioned register values, and whether `_EN_VALUE` is 0/1; (d) whether
+`DDR_CHIP_ID` takes `TYPE_DDR2`/`TYPE_DDR3` as its type argument or the bit (0/1) itself.
+Now: field values shifted into place and not masked; `TYPE_DDR3`/`TYPE_DDR2` passed;
+`get_ddr_size` declared in the file with the specification's prototype; the four files
+include `<common.h>` (and `<asm/io.h>`, `<asm/arch/cpm.h>`, `<ddr/ddr_common.h>`,
+`<generated/pll_reg_values.h>`, `"spl_gpt_partition.h"`, `"spl_gpt_tab_data.h"` as
+named).
+
+**CR9-1 (`spl_gpt_partition.c`).** Not stated: a null `name`, the table's length, duplicate
+names. Now: a null name returns -1 and stores nothing; the length is the array's own
+(`sizeof`); a record whose name is null is passed over (in case the generator ends the table
+with one); the first record of a name wins.
+
+**CR9-2 (`spl_auto_args_mem.c`).**
+- No placeholder, only one of its markers, or the end marker before the start marker: the
+  line is returned unchanged (a null `cmdargs` returns null). Only the first placeholder is
+  replaced.
+- Regions larger than the low part (more than 256 MB together, or more than a smaller RAM):
+  "what is left" is taken as nothing (no wrap-around), Linux's `mem=` is then left out as
+  any size of 0, and the regions are stacked from address 0. A configuration error either
+  way; should it be refused or should it wrap as unsigned arithmetic would?
+- Rounding up to a multiple of 4 in kilobyte mode is applied to the four regions only (the
+  `_MB` times 1024 values already are); Linux's part and the high part are then multiples of
+  4 anyway, so the question only matters if a later rule changes that.
+- The high-memory `mem=` is always placed at 0x30000000 (768 MB) and sized RAM minus 256 MB,
+  whatever the RAM size: 1024 MB of RAM gives `mem=768M@0x30000000`, reaching up to 1.5 GB.
+  Confirm that the RAM above 256 MB really appears at 0x30000000 for every size.
+- New text longer than the placeholder (never in the configurations used, per the
+  specification): the rest of the line is moved down and the line grows; the caller's buffer
+  must have the room. A RAM size of 0 with no regions leaves an empty replacement (two spaces where the
+  placeholder was).
+
+**CR9-3 (`pllsetting.c`).**
+- Only the wait for a PLL's lock is bounded (65 000 polls, then on without a message; no
+  `serial_debug`). The three waits on CPCSR have no limit, as the specification gives none:
+  should they be bounded too?
+- "Clear the enable bit, keeping the rest" is done as a read of the control register and a
+  write of that value with bit 0 cleared. The new value's enable bit is always 1, since only
+  PLLs with a non-zero `_EN_VALUE` are written.
+- The generated values are not masked to their field widths (M has no stated width).
+
+**CR9-4 (`check_socid.c`).**
+- Bit order of the doubled 20-bit value: read as one little-endian bit stream from bit 24 of
+  word 0, so the first copy is word 0's bits 24-31 as its bits 0-7 and word 1's bits 0-11 as
+  its bits 8-19; the second copy is word 1's bits 12-31 as its bits 0-19. Confirm this
+  (the other reading would put word 0's byte at the top of the first copy).
+- "Sets the start bit": the control register is written with the address and length value
+  just written plus bit 0; it is not read back first.
+- The wait for the EFUSE done bit has no limit, as the specification gives none.
+- `ddr_id` is stored before the variant is looked at (the specification's order), so an
+  unknown variant returns -1 but still gives the DDR id; on mismatched copies or zero nothing
+  is stored.
+- `chip_name` must have room for 7 bytes ("X2600E" and its NUL); the names are written in
+  the case the specification gives.

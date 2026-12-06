@@ -28,6 +28,7 @@ the specification names that source: those facts can be checked without the dirt
 | CR6 | Kernel module `soc_mcu.ko` | FlashForge's build of Ingenic's MCU/RISC-V driver with a virtual UART added | OpenCreator's `driver.sh` loads it (and ignores a failure) | [CR6-soc-mcu.md](CR6-soc-mcu.md) | [CR6-soc-mcu/](CR6-soc-mcu/): with `enable_jtag_debug` set, PB00-PB03 to function 2 and bit 31 of 0x12200FE0 cleared (amendment A1); no interrupt, no device (`build.sh modules` builds it); on-target test written |
 | CR7 | The Creator 5 board description (device tree) | FlashForge's built-in device tree | the kernel | [CR7-board.md](CR7-board.md) (way C decided) | written from facts, not clean-room: `boot/kernel/dts/ocfs-creator5.dts` |
 | CR8 | `cmd_pwm` and `cmd_jpeg_display` | Ingenic prebuilt tools in FlashForge's rootfs (no source found yet) | Kalico's `creator5_beeper` (buzzer), OpenCreator's `bootlogo.sh` | [CR8-cmd-tools.md](CR8-cmd-tools.md) (amendments A1, A2) | [CR8-cmd-tools/](CR8-cmd-tools/): `cmd_pwm` (with Kalico's `enable_channels`/`disable_channels`) and `cmd_jpeg_display` (libjpeg), implemented to A2 (the pin idle whenever the channel is off, `set_prescale` clipped, `active_level=0`, pin names in either case; pictures centred), host tests pass (vectors 5-13 against a model of the SDK's PWM driver, J1-J8); on-target pending |
+| CR9 | Four small files of the boot stage (SPL): `spl_gpt_partition.c`, `spl_auto_args_mem.c`, `pllsetting.c`, `check_socid.c` | Four files of Ingenic's U-Boot SPL (X2600 SDK v5.0) that carry no licence header | the SPL OCFS builds | [CR9-spl.md](CR9-spl.md) (CR-SPL-1 to CR-SPL-4) | [CR9-spl/](CR9-spl/): the four files, GPL-2.0-or-later; host tests pass (each lookup; both worked examples, kilobyte mode, high memory; the exact register sequences against recording models of the clock unit and the EFUSE block, a PLL that never locks); questions CR9-0 to CR9-4; the emulator test (the SPL reaches the kernel with today's clock rates and DDR path) pending |
 
 Not clean-room work, but also new in OCFS (our own, written from scratch or open sources):
 the boot logo (`/usr/prog/logo.jpeg`), nginx's main configuration, the first-boot scripts,
@@ -53,4 +54,5 @@ test script, FlashForge's MCU firmware (`*.hex`, replaced by OpenCreator's Kalic
   `tests/run.sh` (BusyBox, on the printer or in scribbler; a `DESTRUCTIVE` file marks the ones
   that flash, rewrite calibration or print). Builds: each folder's Makefile (`make`,
   `make install` with the rootfs stage's variables); CR6 is a Kbuild built by `build.sh modules`.
-- Licence of the implementations: MIT, except a kernel module (GPL-2.0, as the kernel).
+- Licence of the implementations: MIT, except a kernel module (GPL-2.0, as the kernel) and
+  the SPL files of CR9 (GPL-2.0-or-later, as the U-Boot tree they are compiled into).
