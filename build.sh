@@ -19,8 +19,12 @@
 #              packages, Kalico's c_helper.so) -> out/seed/stack/python-hf-c5-release.zip
 #   kalico     the commits of Kalico's host tree and OpenCreator's files that first boot
 #              fetches from their upstream (not carried) -> out/seed/stack/pins
+#   armtc      with OCFS_TC=own: the chips' compiler and C library (GCC 13.2.1, binutils
+#              2.41, newlib and newlib-nano) built from Arm's 13.2.Rel1 sources by
+#              toolchain/arm/build-arm-none-eabi.sh -> work/armtc/install (about 40 min)
 #   chips      Kalico for the printer's four controller chips, from the commit OpenCreator
-#              names for them, with Arm's GNU toolchain 13.2.Rel1 -> out/seed/mcu/ (the four
+#              names for them, with Arm's GNU toolchain 13.2.Rel1 (prebuilt, or with
+#              OCFS_TC=own the armtc stage's) -> out/seed/mcu/ (the four
 #              .hex files, SHA256SUMS, VERSION), which the printer flashes at power-on
 #   firstboot  OpenCreator's installer steps from pinned sources -> out/seed/installer/
 #   stack      GrumpyScreen, ustreamer and Moonraker's two compiled Python packages, from
@@ -43,7 +47,7 @@ OUT=${OUT:-$TOP/out}
 JOBS=${JOBS:-4}
 VERSION=${OCFS_VERSION:-0.0.0-dev}
 NICE="nice -n 19"
-STAGES="fetch toolchain boot kernel modules python kalico chips firstboot stack rootfs package"
+STAGES="fetch toolchain boot kernel modules python kalico armtc chips firstboot stack rootfs package"
 
 say() { printf '%s\n' "ocfs: $*"; }
 die() { printf '%s\n' "ocfs: error: $*" >&2; exit 1; }
@@ -390,29 +394,46 @@ stage_rootfs() {
         "rtl8821cu:$DL/rtl8821cu/LICENSE" "build-python-13:$DL/build-python-13/LICENSE"; do
         [ -f "${l#*:}" ] && cp "${l#*:}" "$OUT/legal-info/other/${l%%:*}.txt"
     done
+    # what the chips' compiler links into their images (with OCFS_TC=own, built by armtc)
+    a=$ARMTC/src/arm-gnu-toolchain-src-snapshot-13.2.Rel1
+    for l in "chips-newlib:$ARMTC/src/newlib-cygwin/COPYING.NEWLIB" \
+        "chips-libgloss:$ARMTC/src/newlib-cygwin/COPYING.LIBGLOSS" \
+        "chips-libgcc-runtime-exception:$a/COPYING.RUNTIME" "chips-libgcc-gpl-3.0:$a/COPYING3"; do
+        [ -f "${l#*:}" ] && cp "${l#*:}" "$OUT/legal-info/other/${l%%:*}.txt"
+    done
+    if [ "$OCFS_TC" = own ]; then
+        tcnote="The C library (glibc) and the compiler's run-time libraries (libgcc, libstdc++,
+libatomic) are built from source with the rest (buildroot/: glibc, gcc-final; glibc:
+LGPL-2.1-or-later; GCC's libraries: GPL-3.0-or-later with the GCC Runtime Library Exception)."
+    else
+        tcnote="The C library and the compiler's run-time libraries come from Ingenic's toolchain
+release r6.0.0 (glibc: LGPL-2.1-or-later; GCC's libraries: GPL-3.0-or-later with the GCC
+Runtime Library Exception)."
+    fi
     cat > "$OUT/legal-info/SOURCE-OFFER.txt" <<'EOL'
 This package contains software under the GNU General Public License versions 2 and 3, the
 GNU Lesser General Public License and other free software licences; the licence texts are
 in /usr/share/licenses of the image and in the legal-info archive of this release.
 
-For at least three years from the date of this release, the OCFS project will give anyone
-who asks the complete corresponding source code of every such program in this package, as
-used to build it: the source archives and repositories named in sources.lock at this
-release's tag (with their checksums), the patches and configuration in the OCFS repository
-at that tag, and the build script build.sh, on a common medium or by download, for no more
-than the cost of making the copy. Ask by opening an issue at
-https://github.com/destinal/OpenCreator-from-Scratch or through the contact named there.
+For three years from the date of this release, the OpenCreator from Scratch project will
+give anyone who asks the complete corresponding source code of every program in this
+package that is under the GNU General Public License or the GNU Lesser General Public
+License, as used to build it: the source archives and repositories named in sources.lock
+at this release's tag (with their checksums), the patches and configuration in the
+project's repository at that tag, and the build script build.sh, on a common medium or by
+download, for no more than the cost of making the copy. Ask by opening an issue at
+https://github.com/destinal/OpenCreator-from-Scratch/issues
 
 The same sources can be fetched by anyone with `./build.sh fetch`, which checks each
 against sources.lock.
 EOL
-    cat > "$OUT/legal-info/README.txt" <<'EOL'
+    cat > "$OUT/legal-info/README.txt" <<EOL
 Licence texts for what this image holds. buildroot/ and buildroot-manifest.csv: the packages
 Buildroot built (name, version, licence, source). other/: what OCFS builds outside Buildroot
-or carries as source. The C library and the compiler's run-time libraries come from Ingenic's
-toolchain release r6.0.0 (glibc: LGPL-2.1-or-later; GCC's libraries: GPL-3.0-or-later with
-the GCC Runtime Library Exception). Python and its libraries carry their licences inside
-python-hf. Where each file comes from: docs/provenance-audit.md in the OCFS repository.
+or carries as source; chips-*: the C library (newlib) and libgcc linked into the controller
+chips' firmware with Kalico. $tcnote
+Python and its libraries carry their licences inside python-hf. Where each file comes from:
+docs/provenance-audit.md in the OCFS repository.
 EOL
     say "rootfs: Buildroot $BR_VER (nice, -j$JOBS per package; the first build takes an hour or more)"
     brmake
@@ -556,15 +577,33 @@ stage_kalico() {
 # report the version OpenCreator's updater expects and it leaves them alone. Built in a
 # clone without tags, as Kalico's notes ask: the version is then the bare commit.
 ARM_TC=arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi
+ARMTC=$WORK/armtc
+stage_armtc() {
+    [ "$OCFS_TC" = own ] || { say "armtc: not used (OCFS_TC=$OCFS_TC: the chips use Arm's prebuilt toolchain)"; return 0; }
+    fetch_one arm-gnu-toolchain-src
+    if [ -x "$ARMTC/install/bin/arm-none-eabi-gcc" ] && [ -f "$ARMTC/nano.done" ]; then
+        say "armtc: present ($("$ARMTC/install/bin/arm-none-eabi-gcc" --version | head -n 1))"; return 0
+    fi
+    say "armtc: building (nice, -j$JOBS; about 40 minutes), logs in $ARMTC"
+    $NICE sh "$TOP/toolchain/arm/build-arm-none-eabi.sh" "$DL/$(basename "$(lock_get arm-gnu-toolchain-src 4)")" \
+        "$ARMTC" "$ARMTC/install" "$JOBS" || die "armtc: the build failed, see the logs in $ARMTC"
+}
 stage_chips() {
     fetch_one kalico-c5-mcu; fetch_one opencreator-fs
-    f=$DL/arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz
-    [ -f "$f" ] || fetch_one arm-gnu-toolchain
     C=$WORK/chips
-    A=$C/toolchain/$ARM_TC/bin
-    if [ ! -x "$A/arm-none-eabi-gcc" ]; then
-        say "chips: unpacking Arm's toolchain"
-        rm -rf "$C/toolchain"; mkdir -p "$C/toolchain"; $NICE tar -xJf "$f" -C "$C/toolchain"
+    if [ "$OCFS_TC" = own ]; then
+        A=$ARMTC/install/bin
+        [ -x "$A/arm-none-eabi-gcc" ] || die "chips: build the chips' toolchain first (OCFS_TC=own ./build.sh armtc)"
+        tcname="own-$("$A/arm-none-eabi-gcc" -dumpfullversion)"
+    else
+        f=$DL/arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz
+        [ -f "$f" ] || fetch_one arm-gnu-toolchain
+        A=$C/toolchain/$ARM_TC/bin
+        if [ ! -x "$A/arm-none-eabi-gcc" ]; then
+            say "chips: unpacking Arm's toolchain"
+            rm -rf "$C/toolchain"; mkdir -p "$C/toolchain"; $NICE tar -xJf "$f" -C "$C/toolchain"
+        fi
+        tcname=$ARM_TC
     fi
     ver=$(lock_get kalico-c5-mcu 3)
     want=$(git -C "$DL/opencreator-fs" show "$(lock_get opencreator-fs 3):mcu-firmware/VERSION" | tr -d ' \r\n')
@@ -573,7 +612,7 @@ stage_chips() {
     *) die "chips: sources.lock pins Kalico $ver for the chips, opencreator-fs's mcu-firmware/VERSION says $want" ;;
     esac
     M=$OUT/seed/mcu
-    stamp="$ver $ARM_TC"
+    stamp="$ver $tcname"
     if [ "$(cat "$C/built" 2>/dev/null)" != "$stamp" ] || [ ! -f "$C/live/SHA256SUMS" ]; then
         rm -rf "$C/src" "$C/build" "$C/live" "$C/built"; mkdir -p "$C/build" "$C/live"
         git clone -q --no-tags "file://$DL/kalico-c5-mcu" "$C/src"

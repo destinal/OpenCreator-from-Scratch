@@ -32,6 +32,10 @@ ingenic-toolchain-src    tarball  r5.1.1-20220311  ingenic-ftp:Ingenic-MIPS-Tool
 # ---- Arm's GNU toolchain for the four controller chips (Cortex-M; `build.sh chips`). The
 #      13.2.Rel1 release is the GCC the modding group's own chip builds name. ----
 arm-gnu-toolchain        prebuilt-toolchain  13.2.rel1  https://developer.arm.com/-/media/Files/downloads/gnu/13.2.rel1/binrel/arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz  sha256:6cd1bbc1d9ae57312bcd169ae283153a9572bd6a8e4eeae2fedfbc33b115fdbb  GPL-3.0-or-later
+# The same release's sources (binutils 2.41, GCC 13.2.1, newlib 4.3.0 with newlib-nano, as one
+# merged tree), from which toolchain/arm/build-arm-none-eabi.sh builds the chips' compiler and
+# C library when OCFS_TC=own (`build.sh armtc`).
+arm-gnu-toolchain-src    tarball  13.2.rel1  https://developer.arm.com/-/media/Files/downloads/gnu/13.2.rel1/srcrel/arm-gnu-toolchain-src-snapshot-13.2.rel1.tar.xz  sha256:1c8b6764ff9ebd49eea44495cb917a1e761783682d8db0095b43f6353d8f05fa  GPL-3.0-or-later AND LGPL-3.0-or-later AND LicenseRef-newlib
 
 # ---- the root file system's build system. Buildroot's packages' own sources are pinned by
 #      its package/*/*.hash files; build.sh keeps them in dl/buildroot/ ----
