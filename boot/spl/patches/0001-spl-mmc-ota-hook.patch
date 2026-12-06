@@ -1,0 +1,67 @@
+OCFS: the SPL reads the eMMC with U-Boot's own GPL MMC code (mmc_spl.c, sdhci.c,
+jz_sdhci.c) instead of Ingenic's spl_jzsdhci.c, which carries no licence text; the boot slot
+is chosen by spl_ota_slot.c (the clean room's CR10). Applied only when that file exists.
+SPDX-License-Identifier: GPL-2.0-or-later (as the files it changes)
+
+diff --git a/boards.cfg b/boards.cfg
+index cdb0e49..8e7297c 100755
+--- a/boards.cfg
++++ b/boards.cfg
+@@ -812,7 +812,7 @@ x2600e_base_xImage_msc0		mips        xburst2     x2600_base            ingenic
+ x2600e_base_xImage_msc1		mips        xburst2     x2600_base            ingenic        x2600         x2600_base:SPL_JZMMC_SUPPORT,ENV_IS_IN_MMC,GPT_CREATOR,JZ_MMC_MSC1,SPL_PARAMS_FIXER,SPL_OS_BOOT,GPT_TAB_BUILT_IN,X2600E_DDR,BOOT_FAST_FIXED
+ x2600h_base_xImage_msc0		mips        xburst2     x2600_base            ingenic        x2600         x2600_base:SPL_JZMMC_SUPPORT,ENV_IS_IN_MMC,GPT_CREATOR,JZ_MMC_MSC0,SPL_PARAMS_FIXER,SPL_OS_BOOT,GPT_TAB_BUILT_IN,X2600H_DDR,SYS_UART_INDEX=0,BOOT_FAST_FIXED
+ x2600h_base_rtos_msc0		mips        xburst2     x2600_base            ingenic        x2600         x2600_base:SPL_JZMMC_SUPPORT,ENV_IS_IN_MMC,GPT_CREATOR,JZ_MMC_MSC0,SPL_PARAMS_FIXER,SPL_RTOS_BOOT,GPT_TAB_BUILT_IN,X2600H_DDR,SYS_UART_INDEX=0,BOOT_FAST_FIXED
+-x2600e_base_ota_xImage_msc0		mips        xburst2     x2600_base            ingenic        x2600         x2600_base:SPL_JZMMC_SUPPORT,ENV_IS_IN_MMC,GPT_CREATOR,JZ_MMC_MSC0,SPL_PARAMS_FIXER,SPL_OS_BOOT,GPT_TAB_BUILT_IN,X2600E_DDR,SPL_OS_OTA_BOOT,BOOT_FAST_FIXED
++x2600e_base_ota_xImage_msc0		mips        xburst2     x2600_base            ingenic        x2600         x2600_base:SPL_JZMMC_SUPPORT,SPL_MMC_SUPPORT,ENV_IS_IN_MMC,GPT_CREATOR,JZ_MMC_MSC0,SPL_PARAMS_FIXER,SPL_OS_BOOT,GPT_TAB_BUILT_IN,X2600E_DDR,SPL_OS_OTA_BOOT,BOOT_FAST_FIXED
+ x2600m_base_xImage_sfc_nand    mips	 xburst2	x2600_base	 ingenic	x2600   x2600_base:SPL_SFC_NAND,MTD_SFCNAND,SPL_OS_BOOT,SPL_PARAMS_FIXER,X2600M_DDR,RMEM_MB=16
+ x2600m_base_xImage_sfc_nor     mips	 xburst2	x2600_base	 ingenic	x2600   x2600_base:SPL_SFC_NOR,ENV_IS_IN_SFC,MTD_SFCNOR,SPL_PARAMS_FIXER,X2600M_DDR,RMEM_MB=16
+ x2600e_vast_xImage_sfc_nand		mips        xburst2     x2600_base            ingenic        x2600         x2600_base:SPL_SFC_NAND,MTD_SFCNAND,SPL_OS_BOOT,SPL_PARAMS_FIXER,X2600E_DDR,RMEM_MB=16,SPI_NAND_BPP_4K
+diff --git a/common/spl/Makefile b/common/spl/Makefile
+index 2f51b26..874b02b 100644
+--- a/common/spl/Makefile
++++ b/common/spl/Makefile
+@@ -23,12 +23,17 @@ endif
+ COBJS-$(CONFIG_SPL_ONENAND_SUPPORT) += spl_onenand.o
+ COBJS-$(CONFIG_SPL_NET_SUPPORT) += spl_net.o
+ COBJS-$(CONFIG_SPL_MMC_SUPPORT) += spl_mmc.o
++ifdef CONFIG_SPL_MMC_SUPPORT
++COBJS-$(CONFIG_SPL_OS_OTA_BOOT) += spl_ota_slot.o
++endif
+ COBJS-$(CONFIG_JZSD_OTA_VERSION20) += spl_ota_jzsd.o #mmc ota
++ifndef CONFIG_SPL_MMC_SUPPORT # OCFS: U-Boot's own MMC code when SPL_MMC_SUPPORT is set
+ ifdef CONFIG_SPL_JZSDHCI
+ COBJS-$(CONFIG_SPL_JZMMC_SUPPORT) += spl_jzsdhci.o
+ else
+ COBJS-$(CONFIG_SPL_JZMMC_SUPPORT) += spl_jzmmc.o
+ endif
++endif
+ ifndef CONFIG_SFC_V20
+ COBJS-$(CONFIG_SPL_SFC_NOR) += spl_sfc_nor.o
+ COBJS-$(CONFIG_SPL_SFC_NAND) += spl_sfc_nand.o
+diff --git a/common/spl/spl_mmc.c b/common/spl/spl_mmc.c
+index 302dcff..a2cd95a 100644
+--- a/common/spl/spl_mmc.c
++++ b/common/spl/spl_mmc.c
+@@ -253,6 +253,10 @@ static struct jzsd_ota_ops jzsd_ota_ops = {
+ };
+ #endif
+ 
++#ifdef CONFIG_SPL_OS_OTA_BOOT
++char *spl_ota_load_kernel(struct mmc *mmc);
++#endif
++
+ char *spl_mmc_load_image(void)
+ {
+ 	struct mmc *mmc;
+@@ -297,6 +301,11 @@ char *spl_mmc_load_image(void)
+ 	}
+ #endif
+ 
++#ifdef CONFIG_SPL_OS_OTA_BOOT
++	/* OCFS: the boot slot is chosen by the ota partition (spl_ota_slot.c) */
++	return spl_ota_load_kernel(mmc);
++#endif
++
+ #ifdef CONFIG_SPL_PDMA_MCU
+         spl_start_mcu();
+         spl_mmc_load_mcu();

@@ -1,0 +1,30 @@
+OCFS: the SPL's 22 KiB: a count of tries instead of get_timer() (which pulls in 64-bit
+division). 10000 tries with udelay(100) between them wait at least 1 s, as the 1000 ms limit did.
+SPDX-License-Identifier: GPL-2.0-or-later (as the file it changes)
+
+diff --git a/drivers/mmc/mmc_spl.c b/drivers/mmc/mmc_spl.c
+index 602f278..13cbda1 100644
+--- a/drivers/mmc/mmc_spl.c
++++ b/drivers/mmc/mmc_spl.c
+@@ -328,17 +328,17 @@ int mmc_send_op_cond(struct mmc *mmc)
+ int mmc_complete_op_cond(struct mmc *mmc)
+ {
+ 	struct mmc_cmd cmd;
+-	int timeout = 1000;
+-	uint start;
++	/* OCFS: a count of tries, not get_timer(): 10000 tries with 100 us between them
++	 * wait at least 1 s, as the 1000 ms limit did (more by the commands' own time) */
++	int tries = 10000;
+ 	int err;
+ 
+ 	mmc->op_cond_pending = 0;
+-	start = get_timer(0);
+ 	do {
+ 		err = mmc_send_op_cond_iter(mmc, &cmd, 1);
+ 		if (err)
+ 			return err;
+-		if (get_timer(start) > timeout)
++		if (--tries < 0)
+ 			return UNUSABLE_ERR;
+ 		udelay(100);
+ 	} while (!(mmc->op_cond_response & OCR_BUSY));

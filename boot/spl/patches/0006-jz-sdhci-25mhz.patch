@@ -1,0 +1,17 @@
+OCFS: the eMMC's working clock is 25 MHz, as the printer's own SPL sets it (this driver's
+24 MHz gave 23.7 MHz through the clock divider; 25 MHz divides MPLL's 1800 MHz exactly).
+SPDX-License-Identifier: GPL-2.0-or-later (as the file it changes)
+
+diff --git a/drivers/mmc/jz_sdhci.c b/drivers/mmc/jz_sdhci.c
+index 885b93f..e66148d 100644
+--- a/drivers/mmc/jz_sdhci.c
++++ b/drivers/mmc/jz_sdhci.c
+@@ -123,7 +123,7 @@ static int jz_sdhci_init(u32 regbase, int index)
+ 	host->sdr_pin = CONFIG_SDHCI_SDR_PIN;
+ 	host->set_voltage = jz_sdhci_set_voltage;
+ #endif
+-	return add_sdhci(host, 24000000, 300000);
++	return add_sdhci(host, 25000000, 300000);	/* OCFS: 25 MHz, the printer's own SPL's rate */
+ }
+ 
+ void jz_mmc_init(void)

@@ -9,7 +9,8 @@
 #   fetch      download every pinned source into dl/ and check its checksum
 #   toolchain  unpack Ingenic's mips-xburst2 r6.0.0 toolchain (GCC 12.1, glibc 2.33)
 #   boot       SPL from Ingenic's U-Boot 2013.07 (SDK v5.0), x2600e_base_ota_xImage_msc0
-#              with the Creator 5's partition table -> out/u-boot-with-spl-mbr-gpt.bin
+#              with the Creator 5's partition table -> out/u-boot-with-spl.bin (the SPL
+#              alone, 24576 bytes; pack.py puts it behind its MBR and GPT)
 #   kernel     Linux 5.10.186 from Ingenic's SDK v5.0, c5-kernel-test's configuration
 #              fragments, boot/kernel/ (GPL-2.0: our fragment, patches, the board's device
 #              tree), ieee754=relaxed built in -> out/xImage, kernel.config, System.map
@@ -151,6 +152,38 @@ stage_boot() {
 #define CONFIG_RMEM_MB 16\
 #define CONFIG_RTOS_SIZE_MB 4|' "$h"
     grep -q '^#define CONFIG_RTOS_SIZE_MB 4$' "$h" || die "boot: the board header is not as expected"
+    # The eMMC's pads (MSC0) at 1.8 V, as the printer's own SPL and kernel set them; Ingenic's
+    # board header says 3.3 V (every OCFS package before 2026-12-05 had that in its SPL).
+    sed -i 's|^#define CONFIG_VDD_SD_VOLTAGE	GPIO_VOLTAGE_3V3$|#define CONFIG_VDD_SD_VOLTAGE	GPIO_VOLTAGE_1V8|' "$h"
+    grep -q '^#define CONFIG_VDD_SD_VOLTAGE	GPIO_VOLTAGE_1V8$' "$h" || die "boot: the eMMC pads are not set to 1.8 V in the board header"
+    # The SPL's small files that Ingenic's tree carries with no licence text
+    # (docs/provenance-audit.md, section 3): four are replaced by the clean room's
+    # (cleanroom/CR9-spl), and the two the SPL does not use (traps.c, usb_boot.c: nothing
+    # of them was linked) are taken out of the SPL's object list.
+    for f in common/spl/spl_gpt_partition.c common/spl/spl_auto_args_mem.c \
+             arch/mips/cpu/xburst2/x2600/pllsetting.c arch/mips/cpu/xburst2/x2600/check_socid.c; do
+        cp "$TOP/cleanroom/CR9-spl/${f##*/}" "$U/$f"
+    done
+    m=$U/arch/mips/cpu/xburst2/Makefile
+    grep -q 'OCFS' "$m" || sed -i \
+        -e 's|^COBJS-\$(CONFIG_XBURST_TRAPS) += traps.o$|ifndef CONFIG_SPL_BUILD # OCFS: not in the SPL\nCOBJS-$(CONFIG_XBURST_TRAPS) += traps.o\nendif|' \
+        -e 's|^COBJS-\$(CONFIG_SOFT_BURNER) += usb_boot.o$|ifndef CONFIG_SPL_BUILD # OCFS: not in the SPL\nCOBJS-$(CONFIG_SOFT_BURNER) += usb_boot.o\nendif|' "$m"
+    [ "$(grep -c 'OCFS: not in the SPL' "$m")" = 2 ] || die "boot: arch/mips/cpu/xburst2/Makefile is not as expected"
+    # The eMMC: once the clean room's slot choice (CR10) is there, the SPL reads the eMMC with
+    # U-Boot's own GPL MMC code, trimmed to fit (boot/spl/patches/, each says why), in place
+    # of Ingenic's spl_jzsdhci.c (no licence text). Until then Ingenic's file stays.
+    cr10=$TOP/cleanroom/CR10-spl/spl_ota_slot.c
+    if [ -f "$cr10" ]; then
+        cp "$cr10" "$U/common/spl/spl_ota_slot.c"
+        for p in "$TOP"/boot/spl/patches/*.patch; do
+            if ! (cd "$U" && patch -p1 -R -s -f --dry-run < "$p") >/dev/null 2>&1; then
+                (cd "$U" && patch -p1 -s -f < "$p") || die "boot: $(basename "$p") does not apply"
+            fi
+        done
+        spl_mmc=gpl
+    else
+        spl_mmc=ingenic
+    fi
     # The host tools must take U-Boot's own libfdt and hash headers, not the ones of the
     # same names that a build host may have in /usr/include (libfdt, libmd).
     mkdir -p "$U/hostfdt"
@@ -163,14 +196,42 @@ stage_boot() {
     hostcc="${HOSTCC:-cc} -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"
     ( cd "$U" && $NICE make -s distclean >/dev/null 2>&1 || true
       cd "$U" && $NICE make -s CROSS_COMPILE="$cc" x2600e_base_ota_xImage_msc0_config &&
-      $NICE make -s -j"$JOBS" CROSS_COMPILE="$cc" HOSTCC="$hostcc" ) > "$WORK/uboot/build.log" 2>&1 ||
+      $NICE make -s -j"$JOBS" CROSS_COMPILE="$cc" HOSTCC="$hostcc" USE_PRIVATE_LIBGCC=yes ) > "$WORK/uboot/build.log" 2>&1 ||
         die "boot: the build failed, see $WORK/uboot/build.log"
     [ -f "$U/u-boot-with-spl-mbr-gpt.bin" ] || die "boot: no u-boot-with-spl-mbr-gpt.bin"
     mkdir -p "$OUT"
-    cp "$U/u-boot-with-spl-mbr-gpt.bin" "$OUT/u-boot-with-spl-mbr-gpt.ingenic.bin"
-    # what follows the MBR and GPT (34 sectors): the SPL as it goes to 0x4400
-    tail -c +17409 "$U/u-boot-with-spl-mbr-gpt.bin" > "$OUT/u-boot-with-spl.bin"
-    say "boot: $OUT/u-boot-with-spl.bin ($(wc -c < "$OUT/u-boot-with-spl.bin") bytes)"
+    rm -f "$OUT/u-boot-with-spl-mbr-gpt.ingenic.bin"
+    # What goes to 0x4400, behind the MBR and GPT: the SPL alone, in its padded size
+    # (CONFIG_SPL_PAD_TO). Ingenic's image goes on with U-Boot proper, which this
+    # configuration never starts: it boots Linux from kernel/kernel2 (SPL_OS_OTA_BOOT), and
+    # the only path that reads U-Boot proper (SPL_AUTO_DETECT_BOOT) is not compiled in.
+    # So U-Boot proper is not shipped (built only because the tree's make builds it).
+    pad=24576
+    ac=$U/include/autoconf.mk
+    grep -q '^CONFIG_SPL_OS_OTA_BOOT=y$' "$ac" && ! grep -q '^CONFIG_SPL_AUTO_DETECT_BOOT=' "$ac" ||
+        die "boot: the SPL's configuration could start U-Boot proper: not shipping it alone"
+    grep -q "^CONFIG_SPL_PAD_TO=$pad\$" "$ac" || die "boot: CONFIG_SPL_PAD_TO is not $pad"
+    spl=$(wc -c < "$U/spl/u-boot-spl.bin")
+    [ "$spl" -le "$pad" ] || die "boot: the SPL ($spl bytes) is larger than $pad"
+    tail -c +17409 "$U/u-boot-with-spl-mbr-gpt.bin" | head -c "$pad" > "$OUT/u-boot-with-spl.bin"
+    head -c "$spl" "$OUT/u-boot-with-spl.bin" | cmp -s - "$U/spl/u-boot-spl.bin" ||
+        die "boot: the SPL at 0x4400 of Ingenic's image is not spl/u-boot-spl.bin"
+    # the two 64-bit shifts the SPL needs come from U-Boot's own GPL arch/mips/lib
+    # (USE_PRIVATE_LIBGCC), not from the toolchain's prebuilt libgcc.a
+    ! grep -q 'libgcc\.a(' "$U/spl/u-boot-spl.map" || die "boot: the SPL links the toolchain's libgcc.a"
+    # nothing of the four replaced files' originals, nor the two left out
+    for s in traps_init enter_usb_boot_mode; do
+        ! "${cc}nm" "$U/spl/u-boot-spl" | grep -qw "$s" || die "boot: $s is in the SPL"
+    done
+    if [ "$spl_mmc" = gpl ]; then
+        "${cc}nm" "$U/spl/u-boot-spl" | grep -qw spl_ota_load_kernel && ! "${cc}nm" "$U/spl/u-boot-spl" | grep -qw jzmmc_init ||
+            die "boot: the SPL does not read the eMMC with U-Boot's MMC code and CR10"
+    fi
+    # what the SPL's 22 KiB of on-chip memory holds (text, data and bss; the linker refuses more)
+    used=$("${cc}size" "$U/spl/u-boot-spl" | awk 'NR == 2 { print $4 }')
+    grep -q '^CONFIG_SPL_MAX_SIZE="(22 \* 1024)"$' "$ac" || die "boot: CONFIG_SPL_MAX_SIZE is not 22 KiB"
+    say "boot: SPL eMMC code: $spl_mmc; $used of 22528 bytes of SPL memory used"
+    say "boot: $OUT/u-boot-with-spl.bin (the SPL, $spl bytes, padded to $pad; U-Boot proper not shipped)"
 }
 
 # ---- kernel and modules (phase 2) ----
@@ -791,7 +852,7 @@ case "${1:-}" in
         printf '%-10s %s\n' "$s" works
     done
     exit 0 ;;
--h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+-h|--help) sed -n '2,41p' "$0"; exit 0 ;;
 esac
 
 run="$*"

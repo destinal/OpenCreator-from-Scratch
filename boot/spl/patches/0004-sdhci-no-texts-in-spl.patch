@@ -1,0 +1,17 @@
+OCFS: the SPL's 22 KiB: sdhci.c's error and trace texts are left out of the SPL (the
+errors are still returned, and the SPL stops on them as before; U-Boot proper is not built from this).
+SPDX-License-Identifier: GPL-2.0-or-later (as the file it changes)
+
+diff --git a/drivers/mmc/sdhci.c b/drivers/mmc/sdhci.c
+index 41835ac..486b358 100644
+--- a/drivers/mmc/sdhci.c
++++ b/drivers/mmc/sdhci.c
+@@ -29,6 +29,8 @@
+ #include <mmc.h>
+ #include <sdhci.h>
+ #ifdef CONFIG_SPL_BUILD
++/* OCFS: no error texts in the SPL, for its size (the errors are still returned) */
++#define printf(...) do { } while (0)
+ struct mmc jz_mmc_dev[1];
+ void* memalign(size_t alignment, size_t bytes) {}
+ #endif

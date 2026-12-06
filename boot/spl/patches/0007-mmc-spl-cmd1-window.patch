@@ -1,0 +1,22 @@
+OCFS: CMD1 offers the eMMC the whole 2.7-3.6 V window (0x00ff8000 with sector mode), as the
+printer's own SPL does; U-Boot sent only the host's 3.2-3.4 V, and a card that refuses a
+window goes inactive with no word in the SPL.
+SPDX-License-Identifier: GPL-2.0-or-later (as the file it changes)
+
+diff --git a/drivers/mmc/mmc_spl.c b/drivers/mmc/mmc_spl.c
+index 6e5ea89..3a89b24 100644
+--- a/drivers/mmc/mmc_spl.c
++++ b/drivers/mmc/mmc_spl.c
+@@ -270,9 +270,9 @@ static int mmc_send_op_cond_iter(struct mmc *mmc, struct mmc_cmd *cmd,
+ 	cmd->resp_type = MMC_RSP_R3;
+ 	cmd->cmdarg = 0;
+ 	if (use_arg) {
+-		cmd->cmdarg =
+-			(mmc->voltages &
+-			(mmc->op_cond_response & OCR_VOLTAGE_MASK)) |
++		/* OCFS: the whole 2.7-3.6 V window for the eMMC's supply, as the
++		 * printer's own SPL asks; this host's list (3.2-3.4 V) is narrower */
++		cmd->cmdarg = 0x00ff8000 |
+ 			(mmc->op_cond_response & OCR_ACCESS_MODE);
+ 
+ 		if (mmc->host_caps & MMC_MODE_HC)
