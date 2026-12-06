@@ -298,11 +298,39 @@ own) BR_OUT=$WORK/rootfs-own ;;
 esac
 HOSTCC_DIR=$WORK/hostcc
 
+# The toolchain for what is built outside Buildroot for the printer's user space (python-hf,
+# GrumpyScreen, ustreamer, Moonraker's compiled packages): a folder laid out as Ingenic's
+# r6.0.0 is (bin/mips-xburst2-linux-gnu-*, sysroot/), because the modding group's recipes
+# look for that. OCFS_TC=ingenic: Ingenic's. OCFS_TC=own: $WORK/tc-own, small scripts that
+# run the tools Buildroot built (its root-file-system stage must have run).
+USER_TC=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0
+PYDIR=$WORK/python                       # python-hf's build
+[ "$OCFS_TC" = own ] && { USER_TC=$WORK/tc-own; PYDIR=$WORK/python-own; }
+user_tc() {
+    if [ "$OCFS_TC" != own ]; then
+        [ -x "$USER_TC/bin/mips-xburst2-linux-gnu-gcc" ] || stage_toolchain
+        return 0
+    fi
+    h=$BR_OUT/host
+    [ -x "$h/bin/mipsel-buildroot-linux-gnu-gcc" ] ||
+        die "OCFS_TC=own: the toolchain is built by the root file system stage first (OCFS_TC=own ./build.sh rootfs)"
+    rm -rf "$USER_TC"; mkdir -p "$USER_TC/bin"
+    for t in "$h"/bin/mipsel-buildroot-linux-gnu-*; do
+        n=${t##*/mipsel-buildroot-linux-gnu-}
+        case $n in *.br_real) continue ;; esac
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$t" > "$USER_TC/bin/mips-xburst2-linux-gnu-$n"
+        chmod 755 "$USER_TC/bin/mips-xburst2-linux-gnu-$n"
+    done
+    ln -s "$h/mipsel-buildroot-linux-gnu/sysroot" "$USER_TC/sysroot"
+    say "toolchain: OCFS's own for the user-space stages ($("$USER_TC/bin/mips-xburst2-linux-gnu-gcc" -dumpfullversion), glibc from source)"
+}
+
 brmake() {
     # Buildroot's own make runs one package at a time; BR2_JLEVEL is each package's -j
-    # (the build machine's compilers by way of $HOSTCC_DIR: see stage_rootfs)
+    # (the build machine's compilers by way of $HOSTCC_DIR: see stage_rootfs; Buildroot
+    # asks git for a version of its own tree: it must not find the OCFS repository above)
     OCFS_TOOLCHAIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0 OCFS_OUT=$OUT \
-    OCFS_VERSION=$VERSION BR2_DL_DIR=$DL/buildroot \
+    OCFS_VERSION=$VERSION BR2_DL_DIR=$DL/buildroot GIT_CEILING_DIRECTORIES=$WORK \
         $NICE make -C "$BR_SRC" O="$BR_OUT" BR2_EXTERNAL="$TOP/rootfs" BR2_JLEVEL="$JOBS" \
         ${BR_HOSTCC:+HOSTCC="$HOSTCC_DIR/gcc" HOSTCXX="$HOSTCC_DIR/g++"} "$@"
 }
@@ -409,12 +437,14 @@ stage_python() {
     fetch_one build-python-13; fetch_one kalico-c5
     f=$DL/mips-xburst2-linux-toolchain-r6.0.0.tar.bz2
     [ -f "$f" ] || fetch_one mips-xburst2-toolchain
-    P=$WORK/python
+    user_tc
+    P=$PYDIR
     mkdir -p "$OUT/seed/stack"
     # c_helper.so is built from Kalico's klippy/chelper: python-hf is built again when that
     # folder changes, not at every Kalico commit (a Klippy-only change leaves it as it is)
     chelper=$(git -C "$DL/kalico-c5" rev-parse "$(lock_get kalico-c5 3):klippy/chelper")
     stamp="$(lock_get build-python-13 3) $chelper"
+    [ "$OCFS_TC" = own ] && stamp="$stamp own-$("$USER_TC/bin/mips-xburst2-linux-gnu-gcc" -dumpfullversion)"
     # (a build from before the stamp named the folder: its Kalico commit has the same one?)
     old=$(cat "$P/built" 2>/dev/null || true)
     case $old in
@@ -433,6 +463,16 @@ stage_python() {
     (cd "$DL/build-python-13" && git archive --format=tar HEAD) | tar -xf - -C "$P/src"
     ln -sf "$f" "$P/cache/downloads/$(basename "$f")"
     chmod +x "$P/src/tests"/*.sh     # the recipe runs them by path
+    # GCC 13 and later install GCC's limits.h and syslimits.h in include/, not include-fixed/
+    # (Ingenic's GCC 12 has them there): the recipe's "gcc kit" step copies them from there
+    if [ "$OCFS_TC" = own ]; then
+        # and Buildroot's sysroot has libstdc++ in usr/lib, where Ingenic's has it in lib
+        sed -i -e 's|/include-fixed/{limits.h,syslimits.h}|/include/{limits.h,syslimits.h}|' \
+            -e 's|^    SYSLIBS="\$SYSROOT/lib"$|    SYSLIBS="$SYSROOT/lib $SYSROOT/usr/lib"|' "$P/src/build.sh"
+        grep -q '/include/{limits.h,syslimits.h}' "$P/src/build.sh" &&
+            [ "$(grep -c '^    SYSLIBS="\$SYSROOT/lib \$SYSROOT/usr/lib"$' "$P/src/build.sh")" = 2 ] ||
+            die "python: the recipe's gcc kit and bundle steps are not as expected"
+    fi
     # The build machine's own Python 3.13, which the recipe needs to cross-build CPython.
     # Built here, where the recipe looks for it, without the ssl and hashlib modules: a
     # build host's OpenSSL can be newer than this Python's _ssl.c compiles against
@@ -452,6 +492,11 @@ stage_python() {
             $NICE make -j"$JOBS" && $NICE make install) > "$P/hostpy.log" 2>&1 ||
             { rm -rf "$P/cache/hostpy"; die "python: the build machine's Python failed, see $P/hostpy.log"; }
     fi
+    # The recipe unpacks Ingenic's toolchain into its cache as tc-r6 when none is there:
+    # with OCFS's own toolchain, tc-r6 is that one.
+    if [ "$OCFS_TC" = own ]; then
+        rm -rf "$P/cache/tc-r6"; ln -s "$USER_TC" "$P/cache/tc-r6"
+    fi
     test=; command -v qemu-mipsel >/dev/null 2>&1 || command -v qemu-mipsel-static >/dev/null 2>&1 || test=--no-test
     say "python: build-python-13 c5 (nice, -j$JOBS; about an hour the first time), log in $P/build.log"
     # The cross build must not see the build machine's own libraries through pkg-config
@@ -468,12 +513,16 @@ stage_python() {
 # checksum, the build record), with the build machine's folder names taken out of it
 # (rootfs/scrub-build-paths.py: they are in configuration records and assertion texts).
 python_zip() {
-    P=$WORK/python
+    P=$PYDIR
     Z=$P/zip; rm -rf "$Z"; mkdir -p "$Z"
     python3 "$TOP/rootfs/scrub-build-paths.py" "$P/src/out/python-hf-c5.tar.gz" "$Z/python-hf-c5.tar.gz" \
         "$P" "$TOP" "$DL" "${HOME:-$TOP}" || die "python: could not clean the bundle of build paths"
+    # and of the compiler's name in its programs (.comment; rootfs/strip-comment.py)
+    python3 "$TOP/rootfs/strip-comment.py" "$USER_TC/bin/mips-xburst2-linux-gnu-objcopy" "$Z/python-hf-c5.tar.gz" >/dev/null ||
+        die "python: could not take .comment out of the bundle"
     (cd "$Z" && sha256sum python-hf-c5.tar.gz > python-hf-c5.tar.gz.sha256)
-    sed "s|$TOP|/ocfs-build|g; s|${HOME:-$TOP}|/ocfs-build|g" "$P/src/out/BUILDINFO-c5" > "$Z/BUILDINFO-c5"
+    sed "s|$TOP|/ocfs-build|g; s|${HOME:-$TOP}|/ocfs-build|g; s|(Buildroot -g[0-9a-f]*\(-dirty\)\{0,1\})|(Buildroot)|g" \
+        "$P/src/out/BUILDINFO-c5" > "$Z/BUILDINFO-c5"
     rm -f "$OUT/seed/stack/python-hf-c5-release.zip"
     (cd "$Z" && python3 -m zipfile -c "$OUT/seed/stack/python-hf-c5-release.zip" \
         python-hf-c5.tar.gz python-hf-c5.tar.gz.sha256 BUILDINFO-c5)
@@ -559,9 +608,9 @@ stage_chips() {
 
 # The screen, the camera streamer and Moonraker's two compiled packages, from source.
 stage_stack() {
-    [ -x "$TC_BIN/mips-xburst2-linux-gnu-gcc" ] || stage_toolchain
+    user_tc
     S=$OUT/seed/stack; mkdir -p "$S"
-    cross=$TC_BIN/mips-xburst2-linux-gnu-
+    cross=$USER_TC/bin/mips-xburst2-linux-gnu-
 
     # GrumpyScreen (GPL-3.0): the modding group's fork with its submodules (LVGL, its drivers,
     # libhv, fmt), by its own Makefile. Linked against the printer's glibc, with the C++
@@ -576,9 +625,13 @@ stage_stack() {
     done
     gver=$(lock_get grumpyscreen 3)
     say "stack: GrumpyScreen $(echo "$gver" | cut -c1-8) (nice, -j$JOBS)"
+    # OCFS's own compiler makes position-independent programs by default (Buildroot's
+    # hardening), and its static libatomic is not position-independent: GrumpyScreen is linked
+    # as an ordinary program, as with Ingenic's compiler
+    nopie=; [ "$OCFS_TC" = own ] && nopie=-no-pie
     ( cd "$G" && export CROSS_COMPILE="$cross" GUPPYSCREEN_VERSION="$gver" GUPPYSCREEN_BRANCH=main &&
       $NICE make -s wpaclient && $NICE make -s libhv.a &&
-      $NICE make -s -j"$JOBS" LDFLAGS='-Wl,--gc-sections -static-libstdc++ -static-libgcc -lm -L$(DEPS_LIB_DIR) -l:libhv.a -l:libatomic.a -lpthread -l:libwpa_client.a -lstdc++fs'
+      $NICE make -s -j"$JOBS" LDFLAGS="$nopie"' -Wl,--gc-sections -static-libstdc++ -static-libgcc -lm -L$(DEPS_LIB_DIR) -l:libhv.a -l:libatomic.a -lpthread -l:libwpa_client.a -lstdc++fs'
     ) > "$WORK/grumpyscreen.log" 2>&1 || die "stack: GrumpyScreen failed, see $WORK/grumpyscreen.log"
     mkdir -p "$S/grumpyscreen"
     # (its assertion texts name the toolchain's folder on the build machine: taken out)
@@ -594,7 +647,7 @@ stage_stack() {
     (cd "$DL/ustreamer-c5" && git archive --format=tar HEAD) | tar -xf - -C "$U/src"
     sed -i "s/-j8/-j$JOBS/g" "$U/src/c5/build.sh"
     say "stack: ustreamer $(lock_get ustreamer-c5 3 | cut -c1-8)"
-    ( cd "$U/src/c5" && INGENIC_TOOLCHAIN=$WORK/toolchain/mips-xburst2-linux-toolchain-r6.0.0 WORK=$U/build \
+    ( cd "$U/src/c5" && INGENIC_TOOLCHAIN=$USER_TC WORK=$U/build \
         $NICE bash ./build.sh ) > "$WORK/ustreamer.log" 2>&1 || die "stack: ustreamer failed, see $WORK/ustreamer.log"
     mkdir -p "$S/ustreamer"
     cp "$U/src/c5/dist/ustreamer" "$S/ustreamer/ustreamer"
@@ -603,7 +656,7 @@ stage_stack() {
     # Moonraker's Pillow and streaming-form-data for python-hf, cross-built the way
     # build-python-13's wheels.sh does it (the build machine's Python 3.13 told it is the
     # target), from pinned files. They go where OpenCreator's installer looks for them.
-    P=$WORK/python
+    P=$PYDIR
     [ -x "$P/cache/hostpy/bin/python3.13" ] && [ -f "$S/python-hf-c5-release.zip" ] || die "stack: build python first (./build.sh python)"
     B=$WORK/wheels; rm -rf "$B"; mkdir -p "$B/tools" "$B/stage" "$B/xsys" "$B/out" "$B/none"
     for n in pypi-pip pypi-setuptools pypi-wheel pypi-pybind11 pypi-cython pillow streaming-form-data; do fetch_one "$n"; done
@@ -626,6 +679,8 @@ stage_stack() {
             -w "$B/out" -C platform-guessing=disable -C xcb=disable "$sd" > "$B/$n.log" 2>&1 ||
             die "stack: the wheel of $n failed, see $B/$n.log"
     done
+    python3 "$TOP/rootfs/strip-comment.py" "${cross}objcopy" "$S/grumpyscreen/grumpyscreen" "$S/ustreamer/ustreamer" "$B"/out/*.whl >/dev/null ||
+        die "stack: could not take .comment out of the programs"
     for whl in "$B"/out/*.whl; do
         rm -rf "$B/check"; mkdir -p "$B/check"; python3 -m zipfile -e "$whl" "$B/check"
         for so in $(find "$B/check" -name '*.so'); do

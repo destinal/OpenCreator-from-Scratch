@@ -100,6 +100,18 @@ if [ -f "$T/usr/sbin/nginx" ]; then
     chmod 755 "$T/usr/sbin/nginx.ocfs-new"; mv "$T/usr/sbin/nginx.ocfs-new" "$T/usr/sbin/nginx"
 fi
 
+# a toolchain built by Buildroot leaves the C++ library's helper for the debugger in the
+# image (it names the build folder, and no debugger is on the printer)
+rm -f "$T"/usr/lib/libstdc++.so.*-gdb.py "$T"/lib/libstdc++.so.*-gdb.py
+
+# the compiler's name in every program (.comment) is taken out: a compiler built inside a
+# git working tree names that tree's commit there. Then no such build stamp may be left,
+# also not inside the seed's archives (rootfs/strip-comment.py)
+oc=$(ls "${HOST_DIR:?}"/bin/mips*-linux-gnu-objcopy 2>/dev/null | head -n 1)
+[ -n "$oc" ] || die "no objcopy for the target in $HOST_DIR/bin"
+python3 "$SRC/rootfs/strip-comment.py" "$oc" "$T" >/dev/null || die "cannot take .comment out of the programs"
+python3 "$SRC/rootfs/strip-comment.py" --check "$T" || die "a build stamp is left in the image"
+
 # licence texts (build.sh collects them into out/legal-info before the image is made);
 # before the check below, which reads them too
 if [ -d "$OCFS_OUT/legal-info" ]; then

@@ -1,6 +1,10 @@
 # The toolchain: mainline GCC with Ingenic's XBurst2 tuning
 
-**State: the patch is written; nothing here has been compiled yet.** (docs/plan.md, Q57.)
+**State (2026-12-05): built.** Buildroot builds GCC 14.3.0 with this port, binutils 2.44
+and glibc 2.42 (`OCFS_TC=own ./build.sh rootfs`); the root file system has been built
+with it, and its code has run correctly on a real XBurst2 (below). The stages outside
+Buildroot (python-hf, the screen, the camera streamer, Moonraker's two compiled packages)
+use the same compiler. (docs/plan.md, Q57.)
 
 OCFS is to build its own compiler and C library from source instead of copying the C
 library and compiler run-time out of Ingenic's prebuilt toolchain (docs/provenance-audit.md,
@@ -108,6 +112,30 @@ the expected result.
 
 What it says: on these kernels Ingenic's XBurst2 tuning is not faster than plain MIPS32r2
 code from the same compiler; MSA code runs, and is 2.3 times faster on the one kernel GCC
-vectorises. So the tuning is carried over to build as the modding group builds (its Python
-is built with `-march=xburst2`), not for speed. The figures for this port's own GCC 14 are
-not measured yet. Nothing here says anything about the Creator 5's own board.
+vectorises.
+
+### The port on the same board
+
+The same board and method, the program with two more kernels (`axpby`, `interp`), built
+with OCFS's own toolchain (GCC 14.3.0 with this port, binutils 2.44, glibc 2.42, built from
+source by Buildroot) and again with Ingenic's GCC 12.1. All 243 rows of the nine programs'
+three passes gave the expected result: code from the port, its assembler and its C library
+computes right on a real XBurst2. Best of three, milliseconds:
+
+| Kernel | port r2 | port r5 | **port xburst2** | Ingenic r2 | **Ingenic xburst2** | port xburst2 -O3 -mmsa | Ingenic xburst2 -O3 -mmsa |
+|---|---|---|---|---|---|---|---|
+| sum_mix | 17.9 | 19.1 | 19.2 | 17.9 | 19.1 | 18.7 | 18.7 |
+| int_to_double | 24.9 | 24.9 | 21.6 | 24.9 | 24.9 | 21.5 | 24.9 |
+| dot | 39.8 | 39.3 | 39.5 | 39.0 | 39.0 | 39.8 | 38.8 |
+| count_if | 36.0 | 36.3 | 29.2 | 36.8 | 38.4 | 29.5 | 36.0 |
+| walk | 101.8 | 90.1 | 93.5 | 89.0 | 91.1 | 93.6 | 91.9 |
+| saxpy_i | 27.3 | 28.3 | 29.0 | 29.1 | 29.0 | 11.5 | 10.1 |
+| isqrt | 123.7 | 122.9 | 119.4 | 116.7 | 119.2 | 120.2 | 123.5 |
+| axpby | 72.2 | 72.1 | 73.2 | 71.3 | 73.1 | 63.5 | 63.5 |
+| interp | 96.5 | 109.2 | 95.5 | 110.2 | 101.3 | 103.0 | 103.8 |
+
+The port's xburst2 code is level with or ahead of Ingenic's GCC 12 xburst2 code on every
+kernel but one (`walk`, 3 % behind): `int_to_double` 13 % faster (the load straight into
+the FPU register), `count_if` 24 %, `interp` 6 %. MSA: 2.5 to 2.9 times on `saxpy_i`,
+13 % on `axpby`; OCFS builds nothing with `-mmsa` today. Small kernels on another XBurst2
+chip than the printer's: a measure of the compiler, not of the printer.

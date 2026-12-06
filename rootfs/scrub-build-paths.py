@@ -11,7 +11,8 @@ assertion messages. Those are text, never used at run time, and they would put t
 builder's home folder into every printer. Each PREFIX (a folder of the build machine) is
 replaced, byte for byte, by "/ocfs-build" padded with "/" to the same length, so that
 nothing moves inside a binary. Members keep their order, modes and dates; the output has
-no gzip time stamp. Exit 1 if a prefix is still there afterwards.
+no gzip time stamp; every member is root's (not the builder's user). Exit 1 if a prefix
+is still there afterwards.
 """
 import gzip
 import io
@@ -45,6 +46,9 @@ def main():
         with gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as gz:
             with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tout:
                 for m in tin:
+                    # nor the builder's user name and ids: every member belongs to root
+                    m.uid = m.gid = 0
+                    m.uname = m.gname = "root"
                     for old, new in subs:
                         if old in m.name.encode() or old in (m.linkname or "").encode():
                             sys.exit("scrub-build-paths: a member's name holds a build folder: %s" % m.name)
