@@ -1,0 +1,13 @@
+--- a/gas/config/tc-mips.c
++++ b/gas/config/tc-mips.c
+@@ -20174,6 +20174,10 @@
+ 						ISA_MIPS64R6, CPU_MIPS64R6},
+   { "p6600",	      0, ASE_VIRT | ASE_MSA,	ISA_MIPS64R6, CPU_MIPS64R6},
+ 
++  /* Ingenic XBurst2 (X2000, X2600 ...): the name GCC's -march=xburst2 hands
++     on; MIPS32 Release 2.  */
++  { "xburst2",        0, 0,			ISA_MIPS32R2, CPU_MIPS32R2 },
++
+   /* End marker.  */
+   { NULL, 0, 0, 0, 0 }
+ };

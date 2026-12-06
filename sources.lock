@@ -24,6 +24,10 @@ ingenic-x2600-sdk-v5.0   tarball  20251115  ingenic-ftp:DevSupport/X2600E/01_SW/
 ingenic-x2600-sdk-v2.0   tarball  20230906  ingenic-ftp:DevSupport/X2600E/01_SW/03_kernel4.4.94_kernel5.10_x2600-sdk_v2.0-20230906/01_ingenic-linux-kernel4.4.94-kernel5.10-x2600-v2.0-20230906/ingenic-linux-kernel4.4.94-kernel5.10-x2600-v2.0-20230906.tar.bz2  sha256:133160b893e9018e95573fd3b7b1c311f272bd7a8367839fe40b7a99022d7a93  GPL-2.0-only(kernel,u-boot),various(buildroot)
 mips-xburst2-toolchain   prebuilt-toolchain  r6.0.0  ingenic-ftp:Ingenic-MIPS-Toolchain/releases/ingenic-mips-toolchain-r6.0.0/mips-xburst2-linux-toolchain-r6.0.0.tar.bz2  sha256:4e3359e32c2fb7d9e573ce84370220a66e3998bb911452d82267394fad4086e0  GPL-3.0(gcc),LGPL-2.1(glibc)
 ingenic-cloner           tarball  2.5.80.4  ingenic-ftp:DevSupport/Tools/USBBurner/cloner-2.5.80.4-ubuntu_alpha.tar.gz  sha256:45ddf803db90102b2eed44788202806735df83e3406b723f2d9b7ebb2360d851  proprietary(tool),GPL-2.0(burner_u-boot)
+# Ingenic's published toolchain sources (the GCC 7.2 generation, r5.1.1): read for the
+# XBurst2 tuning that toolchain/patches carries over to mainline GCC (toolchain/README.md).
+# Not built, not shipped.
+ingenic-toolchain-src    tarball  r5.1.1-20220311  ingenic-ftp:Ingenic-MIPS-Toolchain/src/ingenic-mips-toolchain-src.tar.gz  sha256:540c2d9909dd475831eea0dfcd5fd7de3bc9226a050d1425e88e402053d4f548  GPL-3.0-or-later(GCC,binutils),LGPL-2.1-or-later(glibc)
 
 # ---- Arm's GNU toolchain for the four controller chips (Cortex-M; `build.sh chips`). The
 #      13.2.Rel1 release is the GCC the modding group's own chip builds name. ----

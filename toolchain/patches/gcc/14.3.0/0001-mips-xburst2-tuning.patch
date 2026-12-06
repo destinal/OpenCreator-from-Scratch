@@ -1,0 +1,184 @@
+--- a/gcc/config/mips/mips-cpus.def
++++ b/gcc/config/mips/mips-cpus.def
+@@ -176,3 +176,7 @@
+ MIPS_CPU ("i6400", PROCESSOR_I6400, MIPS_ISA_MIPS64R6, 0)
+ MIPS_CPU ("i6500", PROCESSOR_I6400, MIPS_ISA_MIPS64R6, 0)
+ MIPS_CPU ("p6600", PROCESSOR_P6600, MIPS_ISA_MIPS64R6, 0)
++
++/* Ingenic XBurst2 (X2000, X2600 ...): MIPS32 Release 2 as Ingenic's own
++   toolchains target it.  */
++MIPS_CPU ("xburst2", PROCESSOR_XBURST2, MIPS_ISA_MIPS32R2, PTF_AVOID_BRANCHLIKELY_ALWAYS)
+--- a/gcc/config/mips/mips-tables.opt
++++ b/gcc/config/mips/mips-tables.opt
+@@ -711,3 +711,6 @@
+ EnumValue
+ Enum(mips_arch_opt_value) String(p6600) Value(107) Canonical
+ 
++EnumValue
++Enum(mips_arch_opt_value) String(xburst2) Value(108) Canonical
++
+--- a/gcc/config/mips/mips.cc
++++ b/gcc/config/mips/mips.cc
+@@ -1163,6 +1163,9 @@
+     COSTS_N_INSNS (8),            /* int_div_di */
+ 		    2,            /* branch_cost */
+ 		    4             /* memory_latency */
++  },
++  { /* XBURST2 */
++    DEFAULT_COSTS
+   }
+ };
+ 
+@@ -14959,6 +14962,48 @@
+   rtx_insn *falu2_turn_enabled_insn;
+ } mips_ls2;
+ 
++/* Implement TARGET_SCHED_MACRO_FUSION_P.  Only the XBurst2 tuning asks for
++   it (from Ingenic's GCC 7.2 sources, where -mmacro-fusion asked for more
++   pairs as well; that option is not carried over).  */
++
++static bool
++mips_macro_fusion_p (void)
++{
++  return TUNE_XBURST2;
++}
++
++/* Implement TARGET_SCHED_MACRO_FUSION_PAIR_P.  A load into a register
++   followed by its conversion to a double, where the register dies: kept
++   together, so that the pair can become one 'lwc1' rather than an 'lw'
++   and an 'mtc1' that the scheduler of a two-issue CPU has moved apart
++   before register allocation.  */
++
++static bool
++mips_macro_fusion_pair_p (rtx_insn *prev, rtx_insn *curr)
++{
++  if (!TARGET_HARD_FLOAT_ABI || !TUNE_XBURST2 || reload_completed)
++    return false;
++
++  rtx prev_set = single_set (prev);
++  rtx curr_set = single_set (curr);
++
++  if (!prev_set || !curr_set
++      || !MEM_P (SET_SRC (prev_set))
++      || !REG_P (SET_DEST (prev_set))
++      || GET_CODE (SET_SRC (curr_set)) != FLOAT
++      || GET_MODE (SET_DEST (curr_set)) != DFmode)
++    return false;
++
++  rtx reg = XEXP (SET_SRC (curr_set), 0);
++  /* The pair can be fused if the register the load sets is used by the
++     conversion only.  */
++  if (REG_P (reg) && REGNO (reg) == REGNO (SET_DEST (prev_set))
++      && find_reg_note (curr, REG_DEAD, reg))
++    return true;
++
++  return false;
++}
++
+ /* Implement TARGET_SCHED_ADJUST_COST.  We assume that anti and output
+    dependencies have no cost, except on the 20Kc where output-dependence
+    is treated like input-dependence.  */
+@@ -15004,6 +15049,7 @@
+     case PROCESSOR_OCTEON3:
+     case PROCESSOR_I6400:
+     case PROCESSOR_GS264E:
++    case PROCESSOR_XBURST2:
+       return 2;
+ 
+     case PROCESSOR_SB1:
+@@ -15152,7 +15198,7 @@
+   if (TUNE_LOONGSON_2EF || TUNE_GS464 || TUNE_GS464E)
+     return 4;
+ 
+-  if (TUNE_OCTEON || TUNE_GS264E)
++  if (TUNE_OCTEON || TUNE_GS264E || TUNE_XBURST2)
+     return 2;
+ 
+   if (TUNE_P5600 || TUNE_P6600 || TUNE_I6400)
+@@ -23085,6 +23131,10 @@
+ #define TARGET_SCHED_ADJUST_COST mips_adjust_cost
+ #undef TARGET_SCHED_ISSUE_RATE
+ #define TARGET_SCHED_ISSUE_RATE mips_issue_rate
++#undef TARGET_SCHED_MACRO_FUSION_P
++#define TARGET_SCHED_MACRO_FUSION_P mips_macro_fusion_p
++#undef TARGET_SCHED_MACRO_FUSION_PAIR_P
++#define TARGET_SCHED_MACRO_FUSION_PAIR_P mips_macro_fusion_pair_p
+ #undef TARGET_SCHED_INIT_DFA_POST_CYCLE_INSN
+ #define TARGET_SCHED_INIT_DFA_POST_CYCLE_INSN mips_init_dfa_post_cycle_insn
+ #undef TARGET_SCHED_DFA_POST_ADVANCE_CYCLE
+--- a/gcc/config/mips/mips.h
++++ b/gcc/config/mips/mips.h
+@@ -350,6 +350,7 @@
+ #define TUNE_P5600                  (mips_tune == PROCESSOR_P5600)
+ #define TUNE_I6400                  (mips_tune == PROCESSOR_I6400)
+ #define TUNE_P6600                  (mips_tune == PROCESSOR_P6600)
++#define TUNE_XBURST2                (mips_tune == PROCESSOR_XBURST2)
+ 
+ /* True if the pre-reload scheduler should try to create chains of
+    multiply-add or multiply-subtract instructions.  For example,
+--- a/gcc/config/mips/mips.md
++++ b/gcc/config/mips/mips.md
+@@ -72,6 +72,7 @@
+   m5100
+   i6400
+   p6600
++  xburst2
+ ])
+ 
+ (define_c_enum "unspec" [
+@@ -1170,6 +1171,7 @@
+ (include "p5600.md")
+ (include "m5100.md")
+ (include "p6600.md")
++(include "xburst2.md")
+ (include "4k.md")
+ (include "5k.md")
+ (include "20kc.md")
+--- a/gcc/config/mips/xburst2.md
++++ b/gcc/config/mips/xburst2.md
+@@ -0,0 +1,45 @@
++;;  Xburst2 pipeline description.
++;;  Copyright (C) 2008-2015 Free Software Foundation, Ing.
++
++;; This file is part of GCC.
++
++;; GCC is free software; you can redistribute it and/or modify
++;; it under the terms of the GNU General Public License as published by
++;; the Free Software Foundation; either version 3, or (at your option)
++;; any later version.
++
++;; GCC is distributed in the hope that it will be useful,
++;; but WITHOUT ANY WARRANTY; without even the implied warranty of
++;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++;; GNU General Public License for more details.
++
++;; You should have received a copy of the GNU General Public License
++;; along with GCC; see the file COPYING3.  If not see
++;; <http://www.gnu.org/licenses/>.
++;;   Copyright (C) 2004, 2005, 2006 Cavium Networks.
++
++(define_automaton "xburst2_main")
++
++(define_cpu_unit "xburst2_pipe0" "xburst2_main")
++(define_cpu_unit "xburst2_pipe1" "xburst2_main")
++
++(define_insn_reservation "xburst2_arith" 1
++  (and (eq_attr "cpu" "xburst2")
++       (eq_attr "type" "unknown,prefetch,prefetchx,condmove,clz,trap,multi,
++			const,arith,shift,slt,nop,logical,signext,move"))
++  "xburst2_pipe0 | xburst2_pipe1")
++
++(define_insn_reservation "xburst2_load" 2
++  (and (eq_attr "cpu" "xburst2")
++       (eq_attr "type" "load"))
++  "xburst2_pipe0")
++
++(define_insn_reservation "xburst2_store" 1
++  (and (eq_attr "cpu" "xburst2")
++       (eq_attr "type" "store"))
++  "xburst2_pipe0")
++
++(define_insn_reservation "xburst2_branch" 1
++   (and (eq_attr "cpu" "xburst2")
++       (eq_attr "type" "branch,jump,call"))
++  "xburst2_pipe0 | xburst2_pipe1")
