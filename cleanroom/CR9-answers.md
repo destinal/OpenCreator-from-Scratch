@@ -86,8 +86,12 @@ call. No change needed.
   RAM minus 256 MB, for any RAM size above 256 MB. That is what today's SPL assumes of the
   memory map (the first 256 MB of DDR at physical 0, the rest in a second window from
   0x30000000, the peripherals sitting from 0x10000000); I have not checked it against an
-  X2600 datasheet, and nothing needs it here. It does not arise on the Creator 5:
-  its RAM is 256 MB (its own command line has `rmem=16M@0xec00000`, i.e. 236 + 16 + 4).
+  X2600 datasheet, and nothing needs it here. CORRECTED (later the same evening): whether it arises on
+  the Creator 5 is NOT known. The RAM size comes from the DDR parameter set the SPL picks by
+  the SoC id in the fuses (256 MiB for the X2600E set, 512 MiB for the X2600H set), and no
+  real printer's RAM size has been seen. (An earlier version of this answer said 256 MB
+  from `rmem=16M@0xec00000`; that low part is the same for 256 and 512 MB, so it says
+  nothing.) Both cases are covered by the rule above.
 - Separator: today a space precedes an argument whose START address is non-zero (so Linux's
   `mem=...@0x0` has none); the clean file puts one before every argument but the first
   written. Identical output for every reachable case (they differ only if Linux's part were 0).
