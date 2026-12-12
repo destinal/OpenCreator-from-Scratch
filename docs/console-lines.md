@@ -30,15 +30,15 @@ Each line starts at the beginning of a console line with the prefix shown. `<...
 | The install is done | `ocfs install: done; Moonraker, the web interface and Entware follow once the printer has a network` |
 | First boot is done | `ocfs first boot: done` |
 | First boot did not finish (it runs again at the next boot) | `ocfs first boot: not finished (failed:<steps>): it runs again at the next boot` |
-| Klipper reached the four chips | `ocfs chips: Klipper connected to the four chips (its state: <state>); all report <8 hex>` (wait for the part up to `(its state: ready)`) |
+| Klipper reached the four chips, at a power-on that flashed them (once OpenCreator is installed) | `ocfs chips: Klipper connected to the four chips (its state: <state>); all report <8 hex>` (wait for the part up to `(its state: ready)`). Not printed on an empty printer today: there the chips are flashed at the first power-on, before OpenCreator is fetched; wait for Klipper's own state instead |
 | The network steps are done | `ocfs network steps: done: Moonraker, the web interface, the timelapse and Entware are installed` |
 | The network steps did not finish (tried again at the next boot) | `ocfs network steps: not finished: tried again at the next boot` |
 
 `<chip>` is one of `eboard`, `eheaterboard`, `levelboard`, `mcu`, in that order.
 
 Order on an empty printer: the model, usershare set up, the chips flashed, the fetch, the
-install, first boot done, Klipper connected, and, once the printer has a network, the network
-steps. A chip that is already on
+install, first boot done, and, once the printer has a network, the network steps; then
+Klipper's own state (Moonraker or Klipper's socket) says when it is ready. A chip that is already on
 OCFS's Kalico is not flashed and has no line; "all chips are on" is then not printed either:
 wait for "Klipper connected".
 

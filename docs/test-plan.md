@@ -586,9 +586,42 @@ same on both, with the model each printer had before); see the control run below
 **Control:** the golden printer `creator5-ocfs` as it was made (b13, no new package, chips
 simulated) prints the same file 2.81 mm above the bed too (`wrong-height`, print complete in
 564.7 s). The flagged height therefore predates the two packages: every OCFS test print so far
-was laid in the air, and nothing showed it until scribbler's height check. Open: find whether
-the cause is OCFS's (for example CR3's default Z offsets of 0, written where a printer has no
-calibration) or the emulator's, before the next release.
+was laid in the air, and nothing showed it until scribbler's height check.
+
+**Settled the same day: the print is on the bed; the check measures the wrong point.**
+scribbler's height check reports the height of the bare carriage's probe pin, not of the
+nozzle of the head the carriage carries. Each head's nozzle hangs `tN_measure_z - station_z`
+below the pin (T0 2.538 mm with CR3's defaults, which are OpenCreator's factory figures), and
+Kalico raises the carriage by exactly that through its G-code Z offset. With the carriage at
+2.812 mm (T0) and 2.819 mm (T1), the nozzles were at 0.274 mm for a G-code height of 0.30 mm.
+CR3's `z_offset_tN` of 0 is right: it is the baby-stepping added on top. Nothing to change in
+OCFS; reported to scribbler.
+
+### Both packages from an empty eMMC to a print (2026-12-12, the same 0.1.1-dev packages)
+
+Each printer made by scribbler's `create`, its disk then written again by `pack.py apply`
+onto zeros, the four chips erased and emulated. **Outside access on for the first start
+only** (for the fetch of OpenCreator and Kalico and the network steps), then off for the
+print. Speed-ups: fast heating.
+
+| Check | Creator 5 Pro (`8048d2770ca1...`) | Creator 5 (`fc8e217ea345...`) |
+|---|---|---|
+| No question | no line of the old question; nothing touched | the same |
+| The model | `ocfs first boot: model Creator5Pro, from the package` | `ocfs first boot: model Creator5, from the package` |
+| The chips from erased | all four at the first try, `all chips are on OCFS's Kalico d949eb53` | the same |
+| The fetch, the restart, the install | `ocfs fetch: done`, the printer restarts by itself, `ocfs install: done`, `ocfs first boot: done` | the same |
+| The network steps | `ocfs network steps: done` | the same (the web step failed once and passed when tried again) |
+| Klipper ready, outside access off | 75 s after the start command (host) | 126 s |
+| Homing | `G28` ok | `G28` ok |
+| The test print | complete, 836 s on the host, with the chips **simulated**: on emulated chips Klipper shut down twice at the same place, T0's pick-up (`Timer too close`, then `Stepper too far in past` on the mainboard chip), an emulator timing fault reported to scribbler | complete, 1092 s on the host, on emulated chips |
+| The nozzle's true height, G-code 0.30 mm | T0 0.271 mm, T1 0.271 mm | T0 0.276 mm, T1 0.276 mm |
+| scribbler's 3D view | both tools' lines flat on the bed | the same |
+
+The console line `ocfs chips: Klipper connected to the four chips ...` did not come on either
+printer: `firstboot/steps/mcu.sh check` prints it only at a power-on that flashed chips and
+only once OpenCreator is installed, and on an empty printer those are two different
+power-ons. To do: keep the "flashed, not yet seen by Klipper" note on userdata instead of in
+`/tmp`, so the line comes at the first start Klipper reaches the chips.
 
 Not seen in the emulator yet: the refusal of a package for the other model on a printer that
 still has FlashForge's start-up script (host tests only: `firstboot/host-tests/test_model.py`),
