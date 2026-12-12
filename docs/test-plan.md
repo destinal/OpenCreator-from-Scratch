@@ -48,7 +48,7 @@ system at `/usr/share/ocfs/tests/<part>/`, so every OCFS image carries them.
 
 | Part | On target | Needs from the emulator |
 |---|---|---|
-| CR1 `app_startup.sh` | vectors 1-8: `/etc` copied and bound once, the modules loaded with their parameters, `firmwareExe` started and kept running, the control update run and the reboot, `MACHINE=` read by OpenCreator's `sed`; `ocfs-ask-model` (the first-boot model order: an existing `MACHINE=`, then `/usr/data/ocfs-machine`, then the screen) | a printer whose usershare can be thrown away (DESTRUCTIVE); for the question on screen, the touch emulation (blocked by the I2C repeated-start gap) |
+| CR1 `app_startup.sh` | vectors 1-8: `/etc` copied and bound once, the modules loaded with their parameters, `firmwareExe` started and kept running, the control update run and the reboot, `MACHINE=` read by OpenCreator's `sed`; the installer's model order of amendment A2 (`/usr/data/ocfs-machine`, then an existing `MACHINE=`; nothing asked) | a printer whose usershare can be thrown away (DESTRUCTIVE) |
 | CR2 usershare layout | CR2's vectors: `firmwareExe` is not an ELF and has the boot lock, the newest `control/` folder has both flashers, the three modules load, `/etc` is bound | an empty usershare (DESTRUCTIVE) |
 | CR3 calibration defaults | the files exist with the keys and types Kalico reads; existing files are kept | none |
 | CR4 `IAPCommand` | usage and exit codes, the Intel HEX reader on test files; the upload against the emulated board's boot stage | scribbler's model of the N32 boot stage (IAP upload), not there yet |
@@ -546,3 +546,50 @@ boards and a retry, then ready;
 the mainboard's debug line `Timer too close count=1` once or twice during the mesh, without a stop;
 once, during the fetch over the emulated USB adapter, a kernel warning from the USB host
 driver's scheduler (`dwc2_hcd_qh_add`), after which the fetch went on.
+
+### One package per model, no question (2026-12-12, development build 0.1.1-dev)
+
+The packages `OCFS-creator5-0.1.1-dev.ingenic` (sha256 `fc8e217ea345...`) and
+`OCFS-creator5pro-0.1.1-dev.ingenic` (sha256 `8048d2770ca1...`), built from one root file
+system; they differ only in the model record in `ota.bin` (and the package name the burn
+configuration carries). Speed-ups: fast heating. The printers had no access beyond the host
+(no internet), so a printer without OpenCreator stops where it waits for its first network.
+
+**From an empty eMMC** (each printer made by scribbler's `create`, its disk then written
+again by `pack.py apply` onto zeros; for the Pro the two disks were compared and are
+identical; the four chips erased and emulated):
+
+| Check | Creator 5 Pro | Creator 5 |
+|---|---|---|
+| No question | no line of the old question; nothing touched | the same |
+| The model | `ocfs first boot: model Creator5Pro, from the package` | `ocfs first boot: model Creator5, from the package` |
+| The chips from erased | all four at the first try, `all chips are on OCFS's Kalico d949eb53` | the same |
+| Then | `waiting for a network` (no internet here) | the same |
+
+**An update onto an installed printer** (scribbler's golden printers `creator5-pro-ocfs` and
+`creator5-ocfs`, made on 2026-12-05 from the one-package build b13 with the model chosen on
+the touchscreen; the new package written with `pack.py apply --onto`, which keeps usershare
+and userdata; the chips switched to emulated):
+
+| Check | Creator 5 Pro | Creator 5 |
+|---|---|---|
+| First boot runs again (a new version) | `model Creator5Pro, from the package`; `install-app-startup: model Creator5Pro from /usr/data/ocfs-machine`, `MACHINE=Creator5Pro` | `model Creator5, from the package`; `MACHINE=Creator5` |
+| The chips | the four flashed with this build's images, `all chips are on OCFS's Kalico d949eb53`; `ocfs first boot: done` | the same |
+| Klipper ready | 55 s after the start command (host) | 68 s |
+| Homing | `G28` ok | `G28` ok |
+| The test print (`tests/CR3-print/print.gcode`) | complete | complete; 568.8 s of printing, 811 s on the host |
+| scribbler's height check (new in scribbler on 2026-12-12) | **floating**: layer 1 laid 2.81 mm above the bed where the G-code asked for 0.30 mm | **floating**: the same, 2.81 to 2.83 mm |
+
+The height check flags the test print on both models. Not caused by the model change (the
+same on both, with the model each printer had before); see the control run below.
+
+**Control:** the golden printer `creator5-ocfs` as it was made (b13, no new package, chips
+simulated) prints the same file 2.81 mm above the bed too (`wrong-height`, print complete in
+564.7 s). The flagged height therefore predates the two packages: every OCFS test print so far
+was laid in the air, and nothing showed it until scribbler's height check. Open: find whether
+the cause is OCFS's (for example CR3's default Z offsets of 0, written where a printer has no
+calibration) or the emulator's, before the next release.
+
+Not seen in the emulator yet: the refusal of a package for the other model on a printer that
+still has FlashForge's start-up script (host tests only: `firstboot/host-tests/test_model.py`),
+and first boot running again when the other model's package of the same version is written.

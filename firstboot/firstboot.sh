@@ -10,6 +10,10 @@
 #                /usr/prog/before-ocfs/ (never deleted, never run): its kernel modules above
 #                all, which lock up OCFS's kernel (docs/flashforge-modules.md), its programs
 #                and libraries, its /etc
+#      model     the printer's model is the one the package was built for
+#                (firstboot/steps/model.sh), kept in /usr/data/ocfs-machine. If FlashForge's
+#                firmware on the printer named the other model, the package is refused:
+#                nothing more is done, and the screen says which package to write
 #   2. etc       /usr/prog/etc made from this root file system's /etc, or merged with it
 #                after an OCFS update (files the user changed are kept), and bound on /etc
 #   3. usershare the clean-room parts from the seed (CR2: modules, flashers, OpenCreator's
@@ -125,6 +129,34 @@ guard() {
     done
 }
 
+# ---- the model ----------------------------------------------------------------------------
+# The package's model becomes the printer's (firstboot/steps/model.sh). 1 when the package
+# is for the other model: then FlashForge's start-up script, which must not run on this
+# system, leaves usershare too (guard kept a copy in before-ocfs/), and the screen says
+# which package to write. Every boot says it again until the right package is written.
+model() {
+    step=model
+    out=$(OCFS_ROOT=$R sh "$SHARE/firstboot/steps/model.sh" set); rc=$?
+    echo "$out" | while IFS= read -r line; do say "$line"; done
+    case $rc in
+    0) return 0 ;;
+    3) ;;
+    *) fail "the model could not be kept"; return 0 ;;
+    esac
+    if [ -f "$PROG/app_startup.sh" ] && ! grep -qF '# OCFS /usr/prog/app_startup.sh' "$PROG/app_startup.sh"; then
+        if cmp -s "$PROG/app_startup.sh" "$ASIDE/app_startup.sh"; then
+            rm -f "$PROG/app_startup.sh"
+        else
+            aside app_startup.sh
+        fi
+    fi
+    stock=$(OCFS_ROOT=$R sh "$SHARE/firstboot/steps/model.sh" stock)
+    pic=$SHARE/firstboot/pictures/wrong-package-$(echo "$stock" | tr 'A-Z' 'a-z').jpeg
+    [ -n "$R" ] || ! command -v cmd_jpeg_display >/dev/null 2>&1 || [ ! -f "$pic" ] ||
+        cmd_jpeg_display "$pic" >/dev/null 2>&1
+    return 1
+}
+
 # ---- 2. /etc ------------------------------------------------------------------------------
 # /usr/prog/etc is the printer's writable /etc (CR1 binds it). A new one is a copy of this
 # root file system's /etc. After an OCFS update the root file system's files replace the
@@ -178,19 +210,6 @@ etc_setup() {
 }
 
 # ---- 3. usershare -------------------------------------------------------------------------
-# The touch driver, for the model question: loaded with the parameters OpenCreator's
-# driver.sh gives it (opencreator-fs, firmware/driver.sh: the bus, the reset and interrupt
-# pins, the ranges), so that the question sees the touches GrumpyScreen sees later, and so
-# that driver.sh's own insmod later in this boot finds the module loaded the same way.
-load_touch() {
-    grep -q '^gt9xx_touch ' /proc/modules 2>/dev/null && return 0
-    insmod "$SEED/usershare/modules/gt9xx_touch.ko" gtp_i2c_bus_num=0 \
-        gtp_x_coords_min=0 gtp_y_coords_min=0 gtp_x_coords_max=800 gtp_y_coords_max=480 \
-        gtp_x_coords_flip=0 gtp_y_coords_flip=0 gtp_x_y_coords_exchange=0 gtp_version=0x4 \
-        gtp_regulator_name=-1 gtp_power_on_gpio=-1 gtp_reset_gpio=PC08 gtp_irq_gpio=PC07 \
-        gtp_max_touch_number=2 2>/dev/null
-}
-
 usershare() {
     step=usershare
     # nginx: OpenCreator starts /usr/prog/nginx/sbin/nginx with /usr/prog/nginx as its prefix
@@ -209,13 +228,6 @@ usershare() {
     if [ ! -f "$OC/firmware/firmwareExe" ] || [ ! -f "$OC/firmware/driver.sh" ]; then
         say "no OpenCreator on userdata yet: its launcher goes onto usershare after the install"
         return 0
-    fi
-    # a printer whose model is not known yet is asked on the touchscreen by CR1's installer
-    # (cleanroom/QUESTIONS.md Q1): the touch driver is not loaded this early, so load it
-    if ! grep -q '^[[:space:]]*MACHINE=Creator5' "$PROG/app_startup.sh" 2>/dev/null &&
-        [ ! -s "$DATA/ocfs-machine" ]; then
-        say "the printer's model is not known: it is asked on the touchscreen"
-        load_touch
     fi
     out=$(sh "$SEED/usershare-setup.sh" "$SEED" "$OC" 2>&1) || fail "usershare-setup.sh: $out"
     say "$(echo "$out" | tail -n 3 | tr '\n' ' ')"
@@ -242,18 +254,6 @@ stack() {
     if [ ! -f "$SHARE/firstboot/steps/install.sh" ] || [ ! -d "$SEED/stack" ]; then
         fail "userdata has no OpenCreator, and this root file system has no install steps or no seed for them (firstboot/steps, seed/stack)"
         return 1
-    fi
-    # The model, where nothing on the printer says it (an erased printer): asked now, on the
-    # touchscreen, before the minutes of installing, and kept where CR1's installer looks
-    if [ -z "$R" ] && ! grep -q '^[[:space:]]*MACHINE=Creator5' "$PROG/app_startup.sh" 2>/dev/null &&
-        [ ! -s "$DATA/ocfs-machine" ]; then
-        say "the printer's model is not known: it is asked on the touchscreen"
-        load_touch
-        m=$(ocfs-ask-model 2>/dev/console)   # its page lines ("ocfs-ask-model: offering ...") go to the console
-        case $m in
-        Creator5|Creator5Pro) echo "$m" > "$DATA/ocfs-machine" && say "model $m chosen on the touchscreen" ;;
-        *) say "the touchscreen gave no model: it is asked again after the install" ;;
-        esac
     fi
     # OpenCreator's file tree and its Kalico are not in the package (docs/plan.md Q55): the
     # fetch step gets them once the printer has a network, and restarts the printer
@@ -301,6 +301,11 @@ settle() {
 mkdir -p "$DATA/ocfs" 2>/dev/null
 say "OCFS $VERSION: setting up usershare (was: $(cat "$STAMP" 2>/dev/null || echo 'not set up by OCFS'))"
 guard
+if ! model; then
+    sync
+    say "not set up: the package is for the other model"
+    exit 0
+fi
 etc_setup
 usershare
 # the chips, as early as the flashers are in place and before the long install (steps/mcu.sh)

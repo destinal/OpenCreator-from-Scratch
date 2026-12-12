@@ -13,12 +13,9 @@ Each line starts at the beginning of a console line with the prefix shown. `<...
 | One chip flashed | `ocfs chips: <chip>: flashed` |
 | All four chips hold OCFS's Kalico | `ocfs chips: all chips are on OCFS's Kalico <8 hex>` |
 | Some chips could not be flashed (tried again at every power-on) | `ocfs chips: NOT flashed: <chip> ...` followed by what to do |
-| The model question starts | `ocfs first boot: the printer's model is not known: it is asked on the touchscreen` |
-| A model is offered on the screen (the question program's own line, no other prefix) | `ocfs-ask-model: offering Creator5Pro` or `ocfs-ask-model: offering Creator5` |
-| A touch chose the model on offer; the confirmation page is shown | `ocfs-ask-model: confirm Creator5Pro` or `ocfs-ask-model: confirm Creator5` |
-| A second touch confirmed | `ocfs-ask-model: chosen Creator5Pro` or `ocfs-ask-model: chosen Creator5` |
-| The question program has no touch device yet | `ocfs-ask-model: no touch device yet; waiting` |
-| The model is kept | `ocfs first boot: model Creator5 chosen on the touchscreen` or `ocfs first boot: model Creator5Pro chosen on the touchscreen` |
+| The printer's model is set from the package (the model the package was built for; "it was" when the printer had the other one) | `ocfs first boot: model Creator5, from the package` or `ocfs first boot: model Creator5Pro, from the package (it was Creator5)` |
+| The package is for the other model than FlashForge's firmware on the printer named: nothing is set up, at every start until the right package is written | `ocfs first boot: WRONG PACKAGE: this package is for the <model name>, but this printer's FlashForge firmware says it is a <model name>`, then `ocfs first boot: nothing was set up: write OCFS-<creator5 or creator5pro>-<version>.ingenic onto this printer instead` and `ocfs first boot: not set up: the package is for the other model` |
+| The other model's package of the same version was written over this one: first boot runs again | `ocfs first boot: this package is for the model <model>: the printer is set up again for it` |
 | OpenCreator is not on the printer and not fetched yet: first boot stops here and the fetch runs in the background | `ocfs first boot: OpenCreator is fetched once the printer has a network (a USB Ethernet adapter, or a USB stick with the file ocfs-wifi.txt); then the printer restarts and installs it`, then `ocfs first boot: waiting for the fetch: it goes on at the next start` |
 | The fetch step is started (at every start until both are fetched) | `ocfs: this printer has no OpenCreator yet: the fetch is started in the background` |
 | The fetch waits for a network (the screen says so too) | `ocfs fetch: waiting for a network: plug in a USB Ethernet adapter, or a USB stick with the file ocfs-wifi.txt (the screen says so too)` |
@@ -39,19 +36,17 @@ Each line starts at the beginning of a console line with the prefix shown. `<...
 
 `<chip>` is one of `eboard`, `eheaterboard`, `levelboard`, `mcu`, in that order.
 
-Order on an empty printer: usershare set up, the chips flashed, the model question, the install,
-first boot done, Klipper connected, and, once the printer has a network, the network steps. On
-a printer whose usershare names the model there is no question. A chip that is already on
+Order on an empty printer: the model, usershare set up, the chips flashed, the fetch, the
+install, first boot done, Klipper connected, and, once the printer has a network, the network
+steps. A chip that is already on
 OCFS's Kalico is not flashed and has no line; "all chips are on" is then not printed either:
 wait for "Klipper connected".
 
-The model question needs no coordinates (clean room CR1, amendment A1). The two models are
-offered in turn, the Creator 5 Pro first, 8 seconds each, without end. A touch anywhere
-(press and release) while a model is on offer chooses it and shows the confirmation page; a
-second touch within 10 seconds confirms, no touch returns to the offers, starting again
-with the Pro. A recipe waits for the `offering` line of the model it wants, taps anywhere,
-waits for `confirm` with that model, taps again, and checks the `chosen on the touchscreen`
-line.
+**Changed on 2026-12-12 (breaking):** there is one package per model and no model
+question (clean room CR1, amendment A2). The lines `the printer's model is not known: it is
+asked on the touchscreen`, `ocfs-ask-model: ...` and `model ... chosen on the touchscreen` are
+gone; the line `model <model>, from the package` comes in their place, before usershare is
+set up. A recipe for a model uses that model's package and taps nothing.
 
 **Changed on 2026-12-05 (breaking):** the package no longer carries OpenCreator's files and
 Kalico (docs/plan.md Q55). The line `installing OpenCreator from the seed` is gone; a first

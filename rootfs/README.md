@@ -108,6 +108,12 @@ installer and scripts can change `/etc`. Changing state under `/var` goes to `/t
    files). At every run, any kernel module on usershare that is not one of OCFS's three, and
    FlashForge's panel script, is moved aside too: FlashForge's modules lock OCFS's kernel up
    (docs/flashforge-modules.md).
+   **The model.** The printer becomes the model the package was built for
+   (`firstboot/steps/model.sh`, which reads it from the `ota` partition), kept in
+   `/usr/data/ocfs-machine`. Nothing is asked. A package for the other model than
+   FlashForge's firmware on the printer named (its start-up script's `MACHINE=` line) is
+   refused: that script goes aside too, nothing more is set up, the console and
+   `/usr/data/ocfs/firstboot.log` say which package to write, and so does the screen.
 2. **`/etc`.** A new `/usr/prog/etc` is a copy of this root file system's `/etc`. After an
    OCFS update, the root file system's files replace the copies the user did not change
    (compared with checksums kept in `/usr/prog/.ocfs-etc.md5`), and changed files stay. The
@@ -118,16 +124,15 @@ installer and scripts can change `/etc`. Changing state under `/var` goes to `/t
    `nginx.conf`, `mime.types`), an empty `/usr/prog/mjpg-streamer` (OpenCreator's camera
    start-up changes into it before it starts any streamer), then the clean-room set-up (CR2's `usershare-setup.sh`):
    OCFS's three modules, the two flashers, OpenCreator's early hook and launcher, and CR1's
-   `app_startup.sh` with the printer's model (kept from the script that was there, else from
-   `/usr/data/ocfs-machine`, else asked on the touchscreen).
+   `app_startup.sh` with the printer's model (from `/usr/data/ocfs-machine`, else kept from
+   the script that was there).
 4. **userdata.** CR3's default calibration files where the printer has none.
 5. **The stack.** A kept OpenCreator install is left as it is. Where userdata has no
    OpenCreator (a printer that ran FlashForge's firmware until now, or an erased one),
    `firstboot/steps/install.sh` installs it from the seed with no network: python-hf,
    OpenCreator's files, Kalico with its Python environment and the printer's configuration
    (OpenCreator's own installer steps, pointed at the seed's repositories), GrumpyScreen and
-   ustreamer (OCFS's builds), and an nginx site where the printer has none. A printer whose
-   model nothing names is asked on the touchscreen first. What needs a network follows
+   ustreamer (OCFS's builds), and an nginx site where the printer has none. What needs a network follows
    later: see "The network steps" below.
 6. **Settle.** A `camera.conf` that chooses mjpg-streamer is switched to ustreamer (OCFS has
    no mjpg-streamer, plan Q6); the old file is kept beside it. What OpenCreator's installer
@@ -198,7 +203,7 @@ The package `package/ocfs-cleanroom` builds every `cleanroom/CR*/` folder that h
    Without one, `cmd_pwm` and `cmd_jpeg_display` are copied to `/usr/bin` if they were built.
 
 Programs that run from the root file system go into `$(DESTDIR)$(BINDIR)`: CR8's `cmd_pwm`
-and `cmd_jpeg_display`, and CR1's `ocfs-ask-model`. Files whose place is on usershare
+and `cmd_jpeg_display`. Files whose place is on usershare
 (`/usr/prog`) or userdata (`/usr/data`) go under `$(DESTDIR)$(OCFS_USERSHARE)` or
 `$(DESTDIR)$(OCFS_USERDATA)`, laid out as on the printer: CR1's start-up script, CR2's
 layout, CR3's defaults (`firmwareRes/config/`), CR4/CR5's flashers

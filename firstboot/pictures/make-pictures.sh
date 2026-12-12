@@ -38,3 +38,21 @@ did not work. It is tried again every few minutes.
 
 The reason is on the printer's serial console and in
 /usr/data/ocfs/fetch.log"
+# a package for the other model than the printer's FlashForge firmware named
+# (firstboot/steps/model.sh): one picture for each model the printer can be
+draw wrong-package-creator5.jpeg "OpenCreator from Scratch: wrong model" \
+"This package is for the Creator 5 Pro, but this printer's
+FlashForge firmware says it is a Creator 5.
+
+Nothing was set up. Write the Creator 5 package onto it:
+    OCFS-creator5-<version>.ingenic
+
+The printer starts this way until the right package is written."
+draw wrong-package-creator5pro.jpeg "OpenCreator from Scratch: wrong model" \
+"This package is for the Creator 5, but this printer's
+FlashForge firmware says it is a Creator 5 Pro.
+
+Nothing was set up. Write the Creator 5 Pro package onto it:
+    OCFS-creator5pro-<version>.ingenic
+
+The printer starts this way until the right package is written."

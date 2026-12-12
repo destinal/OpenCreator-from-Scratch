@@ -20,11 +20,30 @@ What has been seen working, and where (details and the checks' own words in
 | | Where |
 |---|---|
 | `./build.sh` builds the whole package from pinned sources: boot stage (SPL), kernel and modules, root file system, the Klipper stack's seed, Kalico for the four controller chips | a Linux build machine |
-| The package written onto an empty (all-zero) eMMC image (by this repository's `pack.py apply`, not by the cloner): first boot formats and fills the two data partitions, flashes the four chips from FlashForge's firmware to the Kalico built here, asks the model on the touchscreen, installs OpenCreator with no network | the scribbler emulator's Creator 5, the four chips emulated |
+| The package written onto an empty (all-zero) eMMC image (by this repository's `pack.py apply`, not by the cloner): first boot formats and fills the two data partitions, flashes the four chips from FlashForge's firmware to the Kalico built here, sets the printer up as the model its package is for (nothing is asked), installs OpenCreator with no network | the scribbler emulator's Creator 5, the four chips emulated |
 | Klipper ready with all four chips, homing, a small test print; Moonraker, the web interface and Entware fetched once the printer has a network | the same emulator (the print on the Pro, on an image whose data partition was empty) |
 | An update onto a printer that keeps its user data; a chip whose flash broke off flashed again at the next power-on | the same emulator |
 | The SPL's code: the memory layout (512 MiB), clocks, the eMMC read, the slot the `ota` partition names, no fall-back | the scribbler emulator running the SPL on models of the SoC's memory controller, fuses and clocks (its "x2600spl" mode), compared with the printer's own SPL there |
 | The SPL on the silicon (DDR training, real clocks and eMMC timing), the panel, real touch, real Wi-Fi, the real chips' boot stages | **nowhere yet**: an emulator models these. These wait for a real printer ([docs/test-plan.md](docs/test-plan.md), "The real-hardware last mile"; open questions in [docs/plan.md](docs/plan.md)) |
+
+## Which file for which printer
+
+There is one package for each model. Write the one for your printer:
+
+| Printer | Package |
+|---|---|
+| Creator 5 | `OCFS-creator5-<version>.ingenic` |
+| Creator 5 Pro | `OCFS-creator5pro-<version>.ingenic` |
+
+The two hold the same system; each names its model, and the first boot sets the printer up
+as that model without asking. If the printer still has FlashForge's firmware and that
+firmware says it is the other model, the first boot sets nothing up: the screen names the
+package to write instead. Writing the other model's package later changes the model; the
+user data is kept.
+
+Each package also comes as `-keep-spl` (for example `OCFS-creator5pro-<version>-keep-spl.ingenic`),
+which leaves the printer's boot area (its partition table and boot stage) as it is and writes
+only the system ([docs/release.md](docs/release.md)).
 
 ## Goals
 

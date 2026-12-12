@@ -3,7 +3,7 @@
 
 app_startup.sh runs under OCFS_ROOT=<a temporary tree> with stub insmod, mount, sync, reboot,
 killall and sleep on PATH; a fake /proc (mounts, cmdline) stands in for the kernel's.
-ocfs-ask-model (amendment A1, vectors M1-M17) is tested in test_cr1_ask_model.py.
+install-app-startup.sh: the model order of amendment A2.
 Run: python3 -m unittest discover -s cleanroom/CR1-startup/host-tests
 """
 import os
@@ -249,58 +249,65 @@ class AppStartup(unittest.TestCase):
 
 
 class InstallAppStartup(unittest.TestCase):
+    """The model order of amendment A2: /usr/data/ocfs-machine, then an existing MACHINE=;
+    nothing is asked."""
+
     def setUp(self):
         self.root = Root()
         os.remove(self.root.p("usr/prog/app_startup.sh"))
-        self.ask = self.root.p(".stubs/ask")
 
     def tearDown(self):
         self.root.cleanup()
 
-    def install(self, answer="Creator5Pro"):
-        with open(self.ask, "w") as f:
-            f.write('#!/bin/sh\necho asked >> "$OCFS_ROOT/asked"\necho %s\n' % answer)
-        os.chmod(self.ask, 0o755)
+    def install(self):
         env = dict(os.environ, OCFS_ROOT=self.root.dir)
-        return subprocess.run(["sh", INSTALL, TEMPLATE, self.ask], env=env, capture_output=True, text=True)
+        return subprocess.run(["sh", INSTALL, TEMPLATE], env=env, capture_output=True, text=True)
 
     def machine(self):
         out = subprocess.run(["sed", "-n", OPENCREATOR_SED, self.root.p("usr/prog/app_startup.sh")],
                              capture_output=True, text=True)
         return out.stdout
 
-    def test_keep_existing(self):
-        self.root.write("usr/prog/app_startup.sh", "#!/bin/sh\n  MACHINE=Creator5\nold stuff\n")
-        self.assertEqual(self.install().returncode, 0)
-        self.assertEqual(self.machine(), "Creator5\n")
-        self.assertEqual(self.root.read("asked"), "")
-        self.assertIn("insmod", self.root.read("usr/prog/app_startup.sh"))  # replaced by ours
-        self.assertEqual(os.stat(self.root.p("usr/prog/app_startup.sh")).st_mode & 0o777, 0o755)
-
     def test_saved_file(self):
         self.root.write("usr/data/ocfs-machine", "Creator5\n")
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(self.machine(), "Creator5\n")
-        self.assertEqual(self.root.read("asked"), "")
 
-    def test_invalid_existing_then_ask(self):
-        self.root.write("usr/prog/app_startup.sh", "MACHINE=Creator6\n")
-        self.root.write("usr/data/ocfs-machine", "nonsense\n")
-        self.assertEqual(self.install("Creator5Pro").returncode, 0)
+    def test_saved_file_before_existing(self):
+        # first boot wrote the package's model: it replaces what the old script said
+        self.root.write("usr/prog/app_startup.sh", "#!/bin/sh\n  MACHINE=Creator5\nold stuff\n")
+        self.root.write("usr/data/ocfs-machine", "Creator5Pro\n")
+        self.assertEqual(self.install().returncode, 0)
         self.assertEqual(self.machine(), "Creator5Pro\n")
-        self.assertEqual(self.root.read("usr/data/ocfs-machine"), "Creator5Pro\n")
 
-    def test_ask_and_save(self):
-        self.assertEqual(self.install("Creator5").returncode, 0)
-        self.assertEqual(self.root.read("asked"), "asked\n")
+    def test_keep_existing(self):
+        self.root.write("usr/prog/app_startup.sh", "#!/bin/sh\n  MACHINE=Creator5\nold stuff\n")
+        self.assertEqual(self.install().returncode, 0)
         self.assertEqual(self.machine(), "Creator5\n")
-        self.assertEqual(self.root.read("usr/data/ocfs-machine"), "Creator5\n")
-
-    def test_bad_answer(self):
-        r = self.install("")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertFalse(os.path.exists(self.root.p("usr/prog/app_startup.sh")))
+        self.assertIn("insmod", self.root.read("usr/prog/app_startup.sh"))  # replaced by ours
+        self.assertEqual(os.stat(self.root.p("usr/prog/app_startup.sh")).st_mode & 0o777, 0o755)
         self.assertFalse(os.path.exists(self.root.p("usr/data/ocfs-machine")))
+
+    def test_invalid_saved_then_existing(self):
+        self.root.write("usr/prog/app_startup.sh", "MACHINE=Creator5\n")
+        self.root.write("usr/data/ocfs-machine", "nonsense\n")
+        r = self.install()
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("ignoring /usr/data/ocfs-machine", r.stdout)
+        self.assertEqual(self.machine(), "Creator5\n")
+
+    def test_unknown_model(self):
+        self.root.write("usr/prog/app_startup.sh", "MACHINE=Creator6\n")
+        r = self.install()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the printer's model is not known", r.stderr)
+        self.assertEqual(self.root.read("usr/prog/app_startup.sh"), "MACHINE=Creator6\n")
+        self.assertFalse(os.path.exists(self.root.p("usr/data/ocfs-machine")))
+
+    def test_nothing_at_all(self):
+        r = self.install()
+        self.assertEqual(r.returncode, 1)
+        self.assertFalse(os.path.exists(self.root.p("usr/prog/app_startup.sh")))
 
 
 if __name__ == "__main__":

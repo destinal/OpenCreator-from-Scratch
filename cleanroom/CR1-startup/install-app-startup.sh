@@ -2,21 +2,21 @@
 # SPDX-License-Identifier: MIT
 # OCFS first boot: write /usr/prog/app_startup.sh (CR1) with the printer's model.
 #
-#   install-app-startup.sh TEMPLATE [ASK-COMMAND]
+#   install-app-startup.sh TEMPLATE
 #
-# The model, first found of (cleanroom/QUESTIONS.md Q1):
-#   1. the MACHINE= line of an existing /usr/prog/app_startup.sh
-#   2. /usr/data/ocfs-machine (one word)
-#   3. ASK-COMMAND (default ocfs-ask-model: the touchscreen prompt), whose answer is then
-#      saved to /usr/data/ocfs-machine so a reflash keeps it
+# The model, first found of (cleanroom/CR1-startup.md, amendment A2):
+#   1. /usr/data/ocfs-machine (one word): first boot writes the model the package was
+#      built for there (firstboot/steps/model.sh)
+#   2. the MACHINE= line of an existing /usr/prog/app_startup.sh (a package that names no
+#      model, on a printer that has one)
+# Nothing is asked. With neither, nothing is written and the exit status is 1.
 # A model is Creator5 or Creator5Pro. OCFS_ROOT (empty on the printer) prefixes every path.
 set -u
 
 R=${OCFS_ROOT:-}
 PROG=$R/usr/prog
 SAVED=$R/usr/data/ocfs-machine
-TEMPLATE=${1:?usage: install-app-startup.sh TEMPLATE [ASK-COMMAND]}
-ASK=${2:-ocfs-ask-model}
+TEMPLATE=${1:?usage: install-app-startup.sh TEMPLATE}
 
 say() { echo "install-app-startup: $*"; }
 
@@ -33,21 +33,17 @@ write_atomic() {  # FILE MODE: stdin to FILE through a temporary file in its fol
 }
 
 m=
-if [ -f "$PROG/app_startup.sh" ]; then
-    m=$(machine_of "$PROG/app_startup.sh")
-    valid "$m" && say "model $m from the existing app_startup.sh" || m=
-fi
-if [ -z "$m" ] && [ -f "$SAVED" ]; then
+if [ -f "$SAVED" ]; then
     m=$(tr -d ' \t\r\n' < "$SAVED")
     valid "$m" && say "model $m from /usr/data/ocfs-machine" || { say "ignoring /usr/data/ocfs-machine: '$m'"; m=; }
 fi
+if [ -z "$m" ] && [ -f "$PROG/app_startup.sh" ]; then
+    m=$(machine_of "$PROG/app_startup.sh")
+    valid "$m" && say "model $m from the existing app_startup.sh" || m=
+fi
 if [ -z "$m" ]; then
-    say "asking for the model on the touchscreen"
-    m=$($ASK | tr -d ' \t\r\n')
-    valid "$m" || { say "no valid answer from $ASK: '$m'" >&2; exit 1; }
-    mkdir -p "$(dirname "$SAVED")"
-    printf '%s\n' "$m" | write_atomic "$SAVED" 0644 || say "could not save /usr/data/ocfs-machine"
-    say "model $m chosen on the touchscreen, saved"
+    say "the printer's model is not known: write the package made for it (OCFS-creator5-<version>.ingenic for the Creator 5, OCFS-creator5pro-<version>.ingenic for the Creator 5 Pro)" >&2
+    exit 1
 fi
 
 mkdir -p "$PROG"

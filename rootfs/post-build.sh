@@ -27,6 +27,10 @@ fi
 mkdir -p "$T/lib/modules/5.10.186+"
 : > "$T/lib/modules/5.10.186+/modules.dep"
 
+# programs OCFS no longer ships, left in the target folder by an earlier build (Buildroot
+# keeps it between builds): the model question (each package now names its model)
+rm -f "$T/usr/bin/ocfs-ask-model"
+
 # what this system is
 ver=${OCFS_VERSION:-0.0.0-dev}
 cat > "$T/usr/lib/os-release" <<EOF

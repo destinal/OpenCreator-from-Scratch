@@ -1,7 +1,9 @@
 # CR1: the start-up script `/usr/prog/app_startup.sh`
 
-**Amendment A1 (2026-12-05)** at the end specifies the model question `ocfs-ask-model`
-(the touchscreen prompt of QUESTIONS.md Q1): it no longer reads where the screen is touched.
+**Amendment A2 (2026-12-12)** at the end: there is no model question any more. Each OCFS
+package is built for one model and names it; first boot writes it to `/usr/data/ocfs-machine`,
+and the installer takes the model from there. Amendment A1 (the question `ocfs-ask-model`) is
+withdrawn with the program and kept below for the record.
 
 ## Where it sits
 
@@ -94,6 +96,7 @@ phase 2:
 
 Decided (QUESTIONS.md Q1): an existing `MACHINE=` line, then `/usr/data/ocfs-machine`, then
 a question on the touchscreen, the program `ocfs-ask-model`. The question: amendment A1.
+**Superseded by amendment A2 (2026-12-12): two packages, one per model; no question.**
 
 ## Amendment A1 (dirty room, 2026-12-05): the model question needs no touch coordinates
 
@@ -270,3 +273,35 @@ runs. Real times are used, and the vectors may run side by side, each with its o
 | M15 | `OCFS_FB` names a missing file; another run with `OCFS_FB_GEOM=bad` | exit 2, stdout empty, one stderr line starting `ocfs-ask-model: ` |
 | M16 | any argument | exit 1, stdout empty, a usage line on stderr |
 | M17 | frame buffer 480x800 and, in another run, `OCFS_FB_GEOM=800x480` | after `offering Creator5Pro`, after `offering Creator5` and after `confirm ...`, the file's pixels differ between each two of these pages. The background colour of page 3 differs from page 1's (sampled away from the text). For the same page, landscape pixel (x, y) of the 800x480 run equals pixel (y, 799 - x) of the 480x800 run. Every pixel's fourth byte is 0xFF. |
+
+## Amendment A2 (2026-12-12): the model comes from the package; no question
+
+A design change of OCFS's own, at the owner's request ("two images, one for each box"; no
+prompt). Nothing here comes from a FlashForge program or file. Where A2 and A1 or Q1 disagree,
+A2 holds. A1 is withdrawn: `ocfs-ask-model` is no longer built or installed.
+
+- OCFS's build writes two packages, `OCFS-creator5-<version>.ingenic` and
+  `OCFS-creator5pro-<version>.ingenic`, the same system in each. The packer writes the model
+  into the `ota` partition, in the 512-byte sector after the boot flag: `ocfs-model=Creator5`
+  or `ocfs-model=Creator5Pro`, a newline, zeros. The boot stage reads only the flag's sector.
+- First boot (not this part: `firstboot/steps/model.sh`) writes that model to
+  `/usr/data/ocfs-machine` before CR2's set-up runs the installer, replacing what the file
+  said. A package that names no model leaves the file as it is.
+- `install-app-startup.sh TEMPLATE` (no second argument) takes the model, first found of:
+  1. `/usr/data/ocfs-machine` (one word, as before);
+  2. the `MACHINE=` line of an existing `/usr/prog/app_startup.sh`.
+  With neither, it writes one line to stderr that names the two packages, writes nothing
+  and exits 1. It asks nothing and never writes `/usr/data/ocfs-machine`.
+- The rest of this specification (the script's behaviour, the `MACHINE=` line's form) is
+  unchanged.
+
+Test vectors (host and target):
+
+| # | Given | Expected |
+|---|---|---|
+| A2-1 | `/usr/data/ocfs-machine` says `Creator5`, no script | `MACHINE=Creator5`, exit 0 |
+| A2-2 | the file says `Creator5Pro`, the script says `MACHINE=Creator5` | `MACHINE=Creator5Pro` |
+| A2-3 | no file, the script says `MACHINE=Creator5` | `MACHINE=Creator5`, the file still absent |
+| A2-4 | the file says `nonsense`, the script `MACHINE=Creator5` | "ignoring /usr/data/ocfs-machine", `MACHINE=Creator5` |
+| A2-5 | no file, the script says `MACHINE=Creator6` | exit 1, "the printer's model is not known" on stderr, the script unchanged |
+| A2-6 | neither | exit 1, no script written |

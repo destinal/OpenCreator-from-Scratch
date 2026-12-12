@@ -10,7 +10,7 @@ that already has OpenCreator installed keeps it and needs nothing of this.
 
 ## What the printer does
 
-After the chips are flashed and the model is chosen, the console says
+After the chips are flashed, the console says
 
     ocfs first boot: OpenCreator is fetched once the printer has a network (a USB Ethernet adapter, or a USB stick with the file ocfs-wifi.txt); then the printer restarts and installs it
 

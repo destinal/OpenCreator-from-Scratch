@@ -19,6 +19,8 @@ answers. Main relays them to the dirty room. An answer here amends the specifica
 are offered one after the other, and a touch anywhere chooses the one on show. A second
 touch confirms within 10 s; doing nothing returns to the question. A1 replaces the
 touch-position prompt. The order and rules above stand.*
+*Superseded (2026-12-12) by CR1 amendment A2: each package names its model, first boot
+writes it to `/usr/data/ocfs-machine`, and nothing is asked. The prompt is withdrawn.*
 
 **Q2 (CR8): `cmd_pwm enable_channels` / `disable_channels`.** Kalico's `creator5_beeper.py`
 (d949eb53) calls `cmd_pwm enable_channels <pin>` and `cmd_pwm disable_channels <pin>`, which

@@ -1,6 +1,5 @@
 # built programs and test caches
 __pycache__/
-CR1-startup/ocfs-ask-model
 CR4-iap/IAPCommand
 CR5-isp/ISPCommand
 CR8-cmd-tools/cmd_pwm

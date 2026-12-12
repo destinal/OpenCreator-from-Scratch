@@ -53,3 +53,18 @@ FlashForge's printer asks no such question.
   `tests/run.sh`'s `model-prompt` follows A1 (taps paced by the program's stderr lines).
 - Questions: Q15 in `cleanroom/QUESTIONS.md` (three cases A1 does not state, with what the
   implementation does meanwhile).
+
+## Amendment A2: no model question (2026-12-12)
+
+Written by the OCFS agent that made the two-package change (an AI model working for the
+project), as OCFS's own logic: the owner asked for one package per model and no prompt.
+Nothing from FlashForge was read.
+
+- Read: `cleanroom/CR1-startup.md` (to A1), `QUESTIONS.md` Q1, this part's
+  `install-app-startup.sh`, `host-tests/test_cr1.py` and `tests/run.sh`, CR2's
+  `usershare-setup.sh` (the caller).
+- Written: amendment A2 in `CR1-startup.md`; `install-app-startup.sh` to A2 (the file first,
+  then an existing `MACHINE=`, no question); the installer's host tests (A2-1 to A2-6) and
+  `tests/run.sh`'s `model-*` vectors; the `Makefile` installs the two scripts only.
+- Removed: `ask-model/ocfs-ask-model.c` and `host-tests/test_cr1_ask_model.py` (in the
+  repository's history up to the commit before A2).
