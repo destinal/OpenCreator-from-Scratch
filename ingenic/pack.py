@@ -10,7 +10,8 @@ sections, one policy per image with its label, byte offset and file. See
 docs/ingenic-format.md.
 
 Commands:
-  pack   write an OCFS package for the Creator 5 from images (or placeholders)
+  pack   write an OCFS package for the Creator 5 or the Creator 5 Pro (--model) from
+         images (or placeholders)
   show   print the burn configuration a package names
   apply  write what a package's enabled policies say into an eMMC image file,
          as the cloner would write the eMMC (for testing in scribbler): a new
@@ -170,9 +171,29 @@ def placeholder_uimage(text):
     return hdr + data
 
 
-def ota_flag(slot):
-    """The ota partition's first sector: "ota:kernel" or "ota:kernel2" (the SPL reads it)."""
-    return ("ota:%s" % slot).encode().ljust(SECTOR, b"\0")
+MODELS = ("Creator5", "Creator5Pro")
+MODEL_KEY = b"ocfs-model="
+
+
+def ota_flag(slot, model=None):
+    """The ota partition's start: the first sector "ota:kernel" or "ota:kernel2" (the SPL
+    reads it, and nothing after it); with a model, a second sector "ocfs-model=<model>" and
+    a newline, which OCFS's first boot reads (firstboot/steps/model.sh): the printer the
+    package is for."""
+    data = ("ota:%s" % slot).encode().ljust(SECTOR, b"\0")
+    if model:
+        data += (MODEL_KEY + model.encode() + b"\n").ljust(SECTOR, b"\0")
+    return data
+
+
+def model_of_ota(data):
+    """The model a package's ota.bin names, or None."""
+    rec = data[SECTOR:2 * SECTOR].split(b"\0", 1)[0].split(b"\n", 1)[0]
+    if rec.startswith(MODEL_KEY):
+        m = rec[len(MODEL_KEY):].decode("ascii", "replace")
+        if m in MODELS:
+            return m
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -262,7 +283,9 @@ def cmd_pack(a):
         images.setdefault("xImage", placeholder_uimage("OCFS placeholder kernel: not a kernel yet\n"))
         if "rootfs.squashfs" not in images:
             die("--placeholder still needs --image rootfs.squashfs=FILE (a squashfs; see ingenic/make-placeholder.sh)")
-    images.setdefault("ota.bin", ota_flag(a.slot))
+    if "ota.bin" in images and a.model:
+        die("--model and --image ota.bin= exclude each other")
+    images.setdefault("ota.bin", ota_flag(a.slot, a.model))
     if a.keep_boot:
         if spl:
             die("--keep-boot and --spl exclude each other")
@@ -386,6 +409,11 @@ def cmd_show(a):
         if p.cfg.has_section(sec):
             print("[%s] %s" % (sec, ", ".join("%s=%s" % kv for kv in p.cfg.items(sec))))
     print("erase: force_erase=%s erase_list=%s" % (p.force_erase, p.erase or "-"))
+    ota = next((pol for pol in p.policies if pol["label"] == "ota" and pol["enabled"] and pol["member"]), None)
+    model = None
+    if ota and member_size(p.z, ota["member"]) <= 1 << 20:
+        model = model_of_ota(p.z.read(ota["member"]))
+    print("model: %s" % (model or "none named (first boot keeps the model the printer has)"))
     for i, pol in enumerate(p.policies):
         size = member_size(p.z, pol["member"]) if pol["member"] else 0
         print("policy%-2d %-8s %-10s at 0x%09x  %s" % (i, "on" if pol["enabled"] else "off", pol["label"],
@@ -484,6 +512,8 @@ def main():
     pk.add_argument("--spl", help="the SPL (u-boot-with-spl.bin) placed at 0x4400 after the GPT")
     pk.add_argument("--placeholder", action="store_true", help="a placeholder kernel (phase 1)")
     pk.add_argument("--slot", default="kernel", choices=("kernel", "kernel2"), help="the slot ota.bin boots")
+    pk.add_argument("--model", choices=MODELS,
+                    help="the printer the package is for, written into ota.bin after the boot flag; first boot sets the printer up as this model")
     pk.add_argument("--erase", default="keep-data", choices=("keep-data", "all"))
     pk.add_argument("--keep-boot", action="store_true",
                     help="leave the eMMC's boot area alone: no MBR, GPT or SPL written or erased "

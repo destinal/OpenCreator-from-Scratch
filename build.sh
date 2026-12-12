@@ -34,7 +34,9 @@
 #              toolchain, rootfs/ as BR2_EXTERNAL (OpenCreator's mount points and start-up
 #              order, our init scripts, the clean-room parts, first boot and out/seed/ as
 #              /usr/share/ocfs/seed/) -> out/rootfs.squashfs
-#   package    out/OCFS-creator5-<version>.ingenic (ingenic/pack.py)
+#   package    out/OCFS-creator5-<version>.ingenic for the Creator 5 and
+#              out/OCFS-creator5pro-<version>.ingenic for the Creator 5 Pro (ingenic/pack.py),
+#              and a -keep-spl package of each
 #
 # Load: builds run under `nice -n 19` with at most -j4 (JOBS=); one stage at a time.
 # Host: Linux x86_64 (WSL2 works); the toolchain is Ingenic's Linux build. Downloaded
@@ -836,14 +838,20 @@ stage_package() {
         return
     fi
     set -- --image "xImage=$OUT/xImage" --image "rootfs.squashfs=$OUT/rootfs.squashfs"
-    # the same system for a printer that keeps the SPL it has (boot/spl/README.md)
-    python3 "$TOP/ingenic/pack.py" pack --out "$OUT/OCFS-creator5-$VERSION-keep-spl.ingenic" --keep-boot "$@"
-    if [ -f "$OUT/u-boot-with-spl.bin" ]; then
-        python3 "$TOP/ingenic/pack.py" pack --out "$OUT/OCFS-creator5-$VERSION.ingenic" "$@" --spl "$OUT/u-boot-with-spl.bin"
-    else
-        say "package: no SPL built (./build.sh boot): only the keep-spl package is written"
-        rm -f "$OUT/OCFS-creator5-$VERSION.ingenic"
-    fi
+    [ -f "$OUT/u-boot-with-spl.bin" ] || say "package: no SPL built (./build.sh boot): only the keep-spl packages are written"
+    # one package per model, the same system in each: the model is written into the
+    # package (ota.bin, after the boot flag), and first boot sets the printer up as that
+    # model (docs/plan.md Q1)
+    for model in Creator5 Creator5Pro; do
+        name=OCFS-$(echo "$model" | tr 'A-Z' 'a-z')-$VERSION
+        # the same system for a printer that keeps the SPL it has (boot/spl/README.md)
+        python3 "$TOP/ingenic/pack.py" pack --model "$model" --out "$OUT/$name-keep-spl.ingenic" --keep-boot "$@"
+        if [ -f "$OUT/u-boot-with-spl.bin" ]; then
+            python3 "$TOP/ingenic/pack.py" pack --model "$model" --out "$OUT/$name.ingenic" "$@" --spl "$OUT/u-boot-with-spl.bin"
+        else
+            rm -f "$OUT/$name.ingenic"
+        fi
+    done
 }
 
 case "${1:-}" in
@@ -852,7 +860,7 @@ case "${1:-}" in
         printf '%-10s %s\n' "$s" works
     done
     exit 0 ;;
--h|--help) sed -n '2,41p' "$0"; exit 0 ;;
+-h|--help) sed -n '2,43p' "$0"; exit 0 ;;
 esac
 
 run="$*"
